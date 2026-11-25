@@ -91,6 +91,8 @@ fun AuthScreen(
     onSelectLanguage: (AppLanguage) -> Unit = {},
     isDarkMode: Boolean = false,
     onToggleDarkMode: (Boolean) -> Unit = {},
+    statusBannerMessage: String? = null,
+    onDismissStatusBanner: () -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -100,18 +102,20 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Silent Auto-Sign-In attempt on launch
+    // Silent Auto-Sign-In attempt on launch (skipped right after explicit account deletion)
     LaunchedEffect(Unit) {
         if (Firebase.auth.currentUser != null) {
             onAuthSuccess()
             return@LaunchedEffect
         }
-        attemptSilentAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            scope = coroutineScope
-        )
+        if (statusBannerMessage.isNullOrBlank()) {
+            attemptSilentAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                scope = coroutineScope
+            )
+        }
     }
 
     Surface(
@@ -205,6 +209,30 @@ fun AuthScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
 
+            if (!statusBannerMessage.isNullOrBlank()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .testTag("auth_status_banner"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                ) {
+                    Text(
+                        text = statusBannerMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+
             if (errorMessage != null) {
                 Text(
                     text = errorMessage!!,
@@ -220,6 +248,7 @@ fun AuthScreen(
                 onClick = {
                     isLoading = true
                     errorMessage = null
+                    onDismissStatusBanner()
                     performGoogleSignIn(
                         context = context,
                         credentialManager = credentialManager,
@@ -421,6 +450,38 @@ private fun performGoogleSignIn(
             Log.e("Auth", "Google Sign-In failed", e)
             onError(e.localizedMessage ?: "Sign in failed")
         }
+    }
+}
+
+suspend fun reauthenticateWithGoogle(
+    context: Context,
+    credentialManager: CredentialManager
+): Result<Unit> {
+    val user = Firebase.auth.currentUser
+        ?: return Result.failure(IllegalStateException("No signed-in user found."))
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (e: Exception) {
+        return Result.failure(IllegalStateException("Google Sign-In configuration missing."))
+    }
+    return try {
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
+        val result = credentialManager.getCredential(context, request)
+        val credential = result.credential
+        if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+            val authCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
+            user.reauthenticate(authCredential).await()
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("Unexpected credential type returned during verification."))
+        }
+    } catch (e: GetCredentialCancellationException) {
+        Result.failure(IllegalStateException("Google verification cancelled. Account was not deleted."))
+    } catch (e: Exception) {
+        Log.e("Auth", "Google re-authentication failed", e)
+        Result.failure(e)
     }
 }
 

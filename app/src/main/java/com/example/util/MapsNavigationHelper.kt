@@ -8,7 +8,6 @@ import android.widget.Toast
 import com.example.data.model.DiagnosticCenter
 import com.example.data.model.NearbyFacility
 import com.example.data.model.Specialist
-import com.example.data.repository.HealthcareCatalog
 
 object MapsNavigationHelper {
 
@@ -97,16 +96,19 @@ object MapsNavigationHelper {
         )
     }
 
-    fun openClinicDirections(context: Context, specialist: Specialist) {
-        val linkedFacility = HealthcareCatalog
-            .getNearbyHospitalsAndCenters()
-            .firstOrNull { it.id == specialist.hospitalId }
+    fun openClinicDirections(
+        context: Context,
+        specialist: Specialist,
+        linkedFacility: NearbyFacility? = null
+    ) {
+        val lat = if (specialist.latitude != 0.0) specialist.latitude else (linkedFacility?.latitude ?: 0.0)
+        val lng = if (specialist.longitude != 0.0) specialist.longitude else (linkedFacility?.longitude ?: 0.0)
         openDirections(
             context = context,
             placeName = specialist.clinicHospital,
             address = specialist.address,
-            latitude = linkedFacility?.latitude ?: 0.0,
-            longitude = linkedFacility?.longitude ?: 0.0
+            latitude = lat,
+            longitude = lng
         )
     }
 }

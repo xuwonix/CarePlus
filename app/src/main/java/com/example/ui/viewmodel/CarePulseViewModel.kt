@@ -30,6 +30,8 @@ import com.example.data.model.UserInsurancePolicy
 import com.example.data.model.UserProfile
 import com.example.data.repository.HealthcareCatalog
 import com.example.data.repository.HealthcareRepository
+import com.example.ui.screens.patient.RecordAttachmentHelper
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -82,6 +85,8 @@ data class HealthcareUiState(
     val procedureGuides: List<ProcedureGuide> = emptyList(),
     val completedChecklistSteps: Set<String> = emptySet(),
     val isLoading: Boolean = false,
+    val isClearingData: Boolean = false,
+    val isDeletingAccount: Boolean = false,
     val feedbackMessage: String? = null
 ) {
     val unreadNotificationCount: Int
@@ -109,19 +114,27 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val repository = HealthcareRepository(application)
     private var chatJob: Job? = null
+    private var rawFacilities: List<NearbyFacility> = emptyList()
+    private var backendSpecialties: List<MedicalSpecialtyItem> = emptyList()
 
-    private val _uiState = MutableStateFlow(
-        HealthcareUiState(
-            specialists = HealthcareCatalog.getLocalSpecialists(),
-            diagnosticCenters = HealthcareCatalog.getLocalDiagnosticCenters(),
-            nearbyFacilities = HealthcareCatalog.getNearbyHospitalsAndCenters("Mission Chariali, Tezpur"),
-            popularSpecialties = HealthcareCatalog.getPopularSpecialties(),
-            homeCareServices = HealthcareCatalog.getHomeCareServices(),
-            insurancePartners = HealthcareCatalog.getTiedUpInsurancePartners(),
-            procedureGuides = HealthcareCatalog.getProcedureGuides()
-        )
-    )
+    private val _uiState = MutableStateFlow(HealthcareUiState())
     val uiState: StateFlow<HealthcareUiState> = _uiState.asStateFlow()
+
+    private fun deriveSpecialtiesFromDoctors(doctors: List<Specialist>): List<MedicalSpecialtyItem> {
+        return doctors
+            .filter { it.specialty.isNotBlank() }
+            .groupBy { it.specialty.trim() }
+            .entries
+            .sortedByDescending { it.value.size }
+            .map { (name, docs) ->
+                MedicalSpecialtyItem(
+                    id = "spec_${name.lowercase().replace(" ", "_")}",
+                    name = name,
+                    subtitle = "${docs.size} Available",
+                    doctorCount = docs.size
+                )
+            }
+    }
 
     private val profileCachePrefs = application.getSharedPreferences("nidanmitra_profile_cache", Context.MODE_PRIVATE)
 
@@ -164,6 +177,15 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
             savedAddress = profileCachePrefs.getString("${uid}_savedAddress", "").orEmpty(),
             onboardingCompleted = profileCachePrefs.getBoolean("${uid}_onboardingCompleted", false)
         )
+    }
+
+    private fun clearCachedProfile(uid: String) {
+        if (uid.isBlank()) return
+        val editor = profileCachePrefs.edit()
+        profileCachePrefs.all.keys
+            .filter { it.startsWith("${uid}_") }
+            .forEach { key -> editor.remove(key) }
+        editor.apply()
     }
 
     private fun describeSyncError(e: Exception): String {
@@ -211,9 +233,79 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
                 it.copy(
                     userProfile = profile,
                     selectedLocationArea = area,
-                    nearbyFacilities = HealthcareCatalog.getNearbyHospitalsAndCenters(area),
+                    nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(rawFacilities, area),
                     isLoading = false
                 )
+            }
+
+            // Live Backend Directory & Catalog Streams (Cloud Firestore)
+            launch {
+                repository.observeSpecialists().collect { liveSpecialists ->
+                    _uiState.update { state ->
+                        val resolvedSpecialties = if (backendSpecialties.isNotEmpty()) {
+                            backendSpecialties
+                        } else {
+                            deriveSpecialtiesFromDoctors(liveSpecialists)
+                        }
+                        state.copy(
+                            specialists = liveSpecialists,
+                            popularSpecialties = resolvedSpecialties
+                        )
+                    }
+                }
+            }
+
+            launch {
+                repository.observeFacilities().collect { liveFacilities ->
+                    rawFacilities = liveFacilities
+                    _uiState.update { state ->
+                        state.copy(
+                            nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(
+                                liveFacilities,
+                                state.selectedLocationArea
+                            )
+                        )
+                    }
+                }
+            }
+
+            launch {
+                repository.observeDiagnosticCenters().collect { liveCenters ->
+                    _uiState.update { it.copy(diagnosticCenters = liveCenters) }
+                }
+            }
+
+            launch {
+                repository.observeHomeCareServices().collect { liveServices ->
+                    _uiState.update { it.copy(homeCareServices = liveServices) }
+                }
+            }
+
+            launch {
+                repository.observeInsurancePartners().collect { livePartners ->
+                    _uiState.update { it.copy(insurancePartners = livePartners) }
+                }
+            }
+
+            launch {
+                repository.observeProcedureGuides().collect { liveGuides ->
+                    _uiState.update { it.copy(procedureGuides = liveGuides) }
+                }
+            }
+
+            launch {
+                repository.observeSpecialties().collect { liveSpecialties ->
+                    backendSpecialties = liveSpecialties
+                    _uiState.update { state ->
+                        state.copy(
+                            popularSpecialties = if (liveSpecialties.isNotEmpty()) {
+                                liveSpecialties
+                            } else {
+                                deriveSpecialtiesFromDoctors(state.specialists)
+                            }
+                        )
+                    }
+                }
             }
 
             launch {
@@ -225,7 +317,7 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
                             it.copy(
                                 userProfile = updatedProfile,
                                 selectedLocationArea = updatedArea,
-                                nearbyFacilities = HealthcareCatalog.getNearbyHospitalsAndCenters(updatedArea)
+                                nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(rawFacilities, updatedArea)
                             )
                         }
                     }
@@ -341,7 +433,7 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
             it.copy(
                 userProfile = updatedLocal,
                 selectedLocationArea = area,
-                nearbyFacilities = HealthcareCatalog.getNearbyHospitalsAndCenters(area)
+                nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(rawFacilities, area)
             )
         }
         viewModelScope.launch {
@@ -391,7 +483,7 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
             it.copy(
                 userProfile = updatedProfile ?: it.userProfile,
                 selectedLocationArea = area,
-                nearbyFacilities = HealthcareCatalog.getNearbyHospitalsAndCenters(area)
+                nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(rawFacilities, area)
             )
         }
         viewModelScope.launch {
@@ -494,13 +586,22 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             try {
                 _uiState.update { it.copy(isLoading = true) }
-                repository.requestAmbulance(pickupAddress, emergencyType, ambulanceType, patientPhone)
-                val emsZone = if (HealthcareCatalog.isBiswanathArea(pickupAddress)) "Biswanath" else "Tezpur"
+                val nearestHospital = _uiState.value.nearbyFacilities
+                    .firstOrNull { it.hasEmergencyUnit }?.name
+                    ?: _uiState.value.nearbyFacilities.firstOrNull { it.facilityType == "HOSPITAL" }?.name
+                    ?: ""
+                repository.requestAmbulance(
+                    pickupAddress = pickupAddress,
+                    emergencyType = emergencyType,
+                    ambulanceType = ambulanceType,
+                    patientPhone = patientPhone,
+                    nearestHospital = nearestHospital
+                )
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         selectedTab = MainNavTab.EMERGENCY,
-                        feedbackMessage = "Emergency Ambulance dispatched! $emsZone 108 EMS en route."
+                        feedbackMessage = "Emergency Ambulance requested! Dispatch team has been alerted."
                     )
                 }
             } catch (e: Exception) {
@@ -928,6 +1029,109 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
                 set.add(stepId)
             }
             state.copy(completedChecklistSteps = set)
+        }
+    }
+
+    fun clearAllPreviousDataAndAppointments(onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isClearingData = true) }
+            try {
+                chatJob?.cancel()
+                repository.clearAllUserDataAndBookings(includeUserProfileDoc = false)
+                RecordAttachmentHelper.clearAllLocalAttachments(getApplication())
+                val uid = repository.getCurrentUser()?.uid
+                _uiState.update { state ->
+                    val cleanedProfile = state.userProfile?.copy(insurancePolicies = emptyList())
+                    if (cleanedProfile != null) {
+                        cacheProfileLocally(cleanedProfile)
+                    }
+                    state.copy(
+                        userProfile = cleanedProfile,
+                        familyMembers = emptyList(),
+                        patientAppointments = emptyList(),
+                        patientAmbulanceRequests = emptyList(),
+                        patientDiagnosticBookings = emptyList(),
+                        homeCareBookings = emptyList(),
+                        paymentRecords = emptyList(),
+                        notifications = emptyList(),
+                        reviews = state.reviews.filterNot { it.patientId == uid },
+                        supportTickets = emptyList(),
+                        patientInsuranceClaims = emptyList(),
+                        medicalRecords = emptyList(),
+                        currentChatMessages = emptyList(),
+                        completedChecklistSteps = emptySet(),
+                        isClearingData = false,
+                        feedbackMessage = "All previous appointments and data have been permanently cleared."
+                    )
+                }
+                observeChatMessages(_uiState.value.activeConsultationId)
+                onComplete()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("CarePulseVM", "Failed clearing user data: ${e.message}", e)
+                _uiState.update {
+                    it.copy(
+                        isClearingData = false,
+                        feedbackMessage = "Could not clear previous data: ${e.localizedMessage ?: "Please try again."}"
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun deleteAccountFromServer(
+        reauthenticate: suspend () -> Result<Unit>
+    ): Result<Unit> {
+        val user = repository.getCurrentUser()
+            ?: return Result.failure(IllegalStateException("No active signed-in session."))
+        val uid = user.uid
+        _uiState.update { it.copy(isDeletingAccount = true) }
+        return try {
+            // Re-authenticate proactively if last sign-in is older than 4 minutes so we never
+            // erase Firestore documents if the user cancels Google verification.
+            val lastSignIn = user.metadata?.lastSignInTimestamp ?: 0L
+            if (lastSignIn == 0L || (System.currentTimeMillis() - lastSignIn) > 4 * 60 * 1000L) {
+                val reauth = reauthenticate()
+                if (reauth.isFailure) {
+                    val errMsg = reauth.exceptionOrNull()?.localizedMessage
+                        ?: "Verification cancelled. Account was not deleted."
+                    _uiState.update { it.copy(isDeletingAccount = false, feedbackMessage = errMsg) }
+                    return reauth
+                }
+            }
+
+            chatJob?.cancel()
+            repository.clearAllUserDataAndBookings(includeUserProfileDoc = true)
+            clearCachedProfile(uid)
+            RecordAttachmentHelper.clearAllLocalAttachments(getApplication())
+
+            try {
+                user.delete().await()
+            } catch (e: FirebaseAuthRecentLoginRequiredException) {
+                val reauth = reauthenticate()
+                if (reauth.isFailure) {
+                    val errMsg = reauth.exceptionOrNull()?.localizedMessage
+                        ?: "Please verify with Google to finish deleting your account."
+                    _uiState.update { it.copy(isDeletingAccount = false, feedbackMessage = errMsg) }
+                    return reauth
+                }
+                user.delete().await()
+            }
+
+            _uiState.update { it.copy(isDeletingAccount = false) }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("CarePulseVM", "Permanent account deletion failed: ${e.message}", e)
+            _uiState.update {
+                it.copy(
+                    isDeletingAccount = false,
+                    feedbackMessage = "Account deletion failed: ${e.localizedMessage ?: "Please try again."}"
+                )
+            }
+            Result.failure(e)
         }
     }
 

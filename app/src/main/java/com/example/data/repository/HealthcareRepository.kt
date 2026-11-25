@@ -14,9 +14,14 @@ import com.example.data.model.FamilyMember
 import com.example.data.model.HomeCareBooking
 import com.example.data.model.HomeCareService
 import com.example.data.model.InsuranceClaim
+import com.example.data.model.InsurancePartner
 import com.example.data.model.MedicalRecord
+import com.example.data.model.MedicalSpecialtyItem
+import com.example.data.model.NearbyFacility
 import com.example.data.model.PaymentRecord
+import com.example.data.model.ProcedureGuide
 import com.example.data.model.Review
+import com.example.data.model.Specialist
 import com.example.data.model.SupportTicket
 import com.example.data.model.UserInsurancePolicy
 import com.example.data.model.UserProfile
@@ -27,6 +32,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
@@ -91,6 +97,93 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
     }
 
     fun getCurrentUser() = auth.currentUser
+
+    // -------------------------------------------------------------
+    // LIVE BACKEND DIRECTORY & CATALOG STREAMS (CLOUD FIRESTORE)
+    // -------------------------------------------------------------
+    fun observeSpecialists(): Flow<List<Specialist>> = flow {
+        requireUserId()
+        db.collection("specialists")
+            .snapshots()
+            .map { snap -> snap.toEstimatedObjects(Specialist::class.java) }
+            .catch { error ->
+                handleStreamError(error, "specialists")
+                emit(emptyList())
+            }
+            .collect { emit(it) }
+    }
+
+    fun observeFacilities(): Flow<List<NearbyFacility>> = flow {
+        requireUserId()
+        db.collection("facilities")
+            .snapshots()
+            .map { snap -> snap.toEstimatedObjects(NearbyFacility::class.java) }
+            .catch { error ->
+                handleStreamError(error, "facilities")
+                emit(emptyList())
+            }
+            .collect { emit(it) }
+    }
+
+    fun observeDiagnosticCenters(): Flow<List<DiagnosticCenter>> = flow {
+        requireUserId()
+        db.collection("diagnostic_centers")
+            .snapshots()
+            .map { snap -> snap.toEstimatedObjects(DiagnosticCenter::class.java) }
+            .catch { error ->
+                handleStreamError(error, "diagnostic centers")
+                emit(emptyList())
+            }
+            .collect { emit(it) }
+    }
+
+    fun observeHomeCareServices(): Flow<List<HomeCareService>> = flow {
+        requireUserId()
+        db.collection("home_care_services")
+            .snapshots()
+            .map { snap -> snap.toEstimatedObjects(HomeCareService::class.java) }
+            .catch { error ->
+                handleStreamError(error, "home care services")
+                emit(emptyList())
+            }
+            .collect { emit(it) }
+    }
+
+    fun observeInsurancePartners(): Flow<List<InsurancePartner>> = flow {
+        requireUserId()
+        db.collection("insurance_partners")
+            .snapshots()
+            .map { snap -> snap.toEstimatedObjects(InsurancePartner::class.java) }
+            .catch { error ->
+                handleStreamError(error, "insurance partners")
+                emit(emptyList())
+            }
+            .collect { emit(it) }
+    }
+
+    fun observeProcedureGuides(): Flow<List<ProcedureGuide>> = flow {
+        requireUserId()
+        db.collection("procedure_guides")
+            .snapshots()
+            .map { snap -> snap.toEstimatedObjects(ProcedureGuide::class.java) }
+            .catch { error ->
+                handleStreamError(error, "procedure guides")
+                emit(emptyList())
+            }
+            .collect { emit(it) }
+    }
+
+    fun observeSpecialties(): Flow<List<MedicalSpecialtyItem>> = flow {
+        requireUserId()
+        db.collection("specialties")
+            .snapshots()
+            .map { snap -> snap.toEstimatedObjects(MedicalSpecialtyItem::class.java) }
+            .catch { error ->
+                handleStreamError(error, "specialties")
+                emit(emptyList())
+            }
+            .collect { emit(it) }
+    }
 
     // -------------------------------------------------------------
     // PATIENT PROFILE & LOCATION
@@ -632,23 +725,12 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
         pickupAddress: String,
         emergencyType: String,
         ambulanceType: String,
-        patientPhone: String
+        patientPhone: String,
+        nearestHospital: String = ""
     ): String {
         val uid = requireUserId()
         val docRef = db.collection("ambulance_requests").document()
-        val isBiswanath = HealthcareCatalog.isBiswanathArea(pickupAddress)
-        val vehicleNo = if (isBiswanath) {
-            "AS-32-EM-${(1000..9999).random()}"
-        } else {
-            "AS-12-EM-${(1000..9999).random()}"
-        }
-        val teamName = if (isBiswanath) "Biswanath 108 EMS Team" else "Tezpur 108 EMS Team"
-        val driverPhone = if (isBiswanath) "+91 3715-108-220" else "+91 3712-108-420"
-        val destinationHospital = if (isBiswanath) {
-            "Biswanath Chariali Civil Hospital"
-        } else {
-            "Tezpur Medical College & Hospital (TMCH)"
-        }
+        val destinationHospital = nearestHospital.ifBlank { "Nearest 24/7 Emergency Hospital" }
         docRef.set(
             mapOf(
                 "patientId" to uid,
@@ -658,10 +740,10 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
                 "emergencyType" to emergencyType,
                 "ambulanceType" to ambulanceType,
                 "status" to "DISPATCHED",
-                "vehicleNumber" to vehicleNo,
-                "driverName" to teamName,
-                "driverPhone" to driverPhone,
-                "etaMinutes" to 7L,
+                "vehicleNumber" to "Pending Assignment",
+                "driverName" to "108 EMS Dispatch Queue",
+                "driverPhone" to "108",
+                "etaMinutes" to 0L,
                 "hospitalDestination" to destinationHospital,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -670,8 +752,8 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
 
         val ambulanceLabel = if (ambulanceType == "ADVANCED_CARDIAC") "ICU / Cardiac (ACLS)" else "Basic Medical (BLS)"
         createNotification(
-            title = "Emergency Ambulance Dispatched",
-            message = "Unit $vehicleNo ($ambulanceLabel) en route to $pickupAddress -> $destinationHospital. ETA 7 mins.",
+            title = "Emergency Ambulance Requested",
+            message = "$ambulanceLabel ambulance requested for $pickupAddress -> $destinationHospital. Dispatch team alerted.",
             category = "EMERGENCY"
         )
         return docRef.id
@@ -1015,5 +1097,68 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
                 "createdAt" to FieldValue.serverTimestamp()
             )
         ).await()
+    }
+
+    // -------------------------------------------------------------
+    // SERVER-SIDE DATA WIPE & PERMANENT ACCOUNT DELETION
+    // -------------------------------------------------------------
+    private suspend fun deleteQueryDocuments(query: Query) {
+        val snapshot = query.get().await()
+        if (snapshot.isEmpty) return
+        val docs = snapshot.documents
+        docs.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { doc -> batch.delete(doc.reference) }
+            batch.commit().await()
+        }
+    }
+
+    /**
+     * Permanently deletes all user-owned records, appointments, bookings, receipts,
+     * medical records, claims, reviews, notifications, tickets, family profiles, and
+     * chat messages from Cloud Firestore. When [includeUserProfileDoc] is true, also
+     * deletes the user's primary `users/{uid}` document.
+     */
+    suspend fun clearAllUserDataAndBookings(includeUserProfileDoc: Boolean = false) {
+        val uid = requireUserId()
+        val patientScopedCollections = listOf(
+            "family_profiles",
+            "appointments",
+            "ambulance_requests",
+            "diagnostic_bookings",
+            "home_care_bookings",
+            "payments",
+            "notifications",
+            "reviews",
+            "support_tickets",
+            "insurance_claims",
+            "medical_records"
+        )
+        for (collectionName in patientScopedCollections) {
+            deleteQueryDocuments(
+                db.collection(collectionName).whereEqualTo("patientId", uid)
+            )
+        }
+        // Delete both sent and received consultation chat messages
+        deleteQueryDocuments(
+            db.collection("chat_messages").whereEqualTo("senderId", uid)
+        )
+        deleteQueryDocuments(
+            db.collection("chat_messages").whereEqualTo("recipientId", uid)
+        )
+
+        val userDocRef = db.collection("users").document(uid)
+        if (includeUserProfileDoc) {
+            userDocRef.delete().await()
+        } else {
+            userDocRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "insurancePolicies" to emptyList<Map<String, Any>>(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            ).await()
+        }
     }
 }

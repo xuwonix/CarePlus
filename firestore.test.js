@@ -338,3 +338,101 @@ test("Bookings (appointments, diagnostics, home care, ambulance) and payments su
   await assertFails(bobDb.collection("ambulance_requests").doc("amb_1").get());
 });
 
+test("Backend catalog collections allow authenticated reads and deny client writes or unauthenticated access", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const catalogCollections = [
+    "specialists",
+    "facilities",
+    "diagnostic_centers",
+    "home_care_services",
+    "insurance_partners",
+    "procedure_guides",
+    "specialties",
+  ];
+
+  for (const col of catalogCollections) {
+    await assertFails(unauthDb.collection(col).get());
+    await assertSucceeds(aliceDb.collection(col).get());
+    await assertFails(aliceDb.collection(col).doc("tamper_1").set({ name: "Injected" }));
+  }
+});
+
+test("Account deletion & data wipe: owner can delete all own records including payments and sent/received chats, while other users are denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Seed user profile and all user-owned collections for Alice (plus one chat message received by Alice)
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const adminDb = context.firestore();
+    await adminDb.collection("users").doc(ALICE_UID).set({ userId: ALICE_UID, displayName: "Alice" });
+    await adminDb.collection("family_profiles").doc("fam_del").set({ patientId: ALICE_UID, name: "Mom", relationship: "Parent" });
+    await adminDb.collection("appointments").doc("appt_del").set({
+      patientId: ALICE_UID, specialistId: "doc_1", date: "Tomorrow", timeSlot: "10:00 AM", status: "SCHEDULED"
+    });
+    await adminDb.collection("diagnostic_bookings").doc("diag_del").set({
+      patientId: ALICE_UID, testName: "CBC", scheduledDate: "Tomorrow", status: "BOOKED"
+    });
+    await adminDb.collection("home_care_bookings").doc("hc_del").set({
+      patientId: ALICE_UID, serviceTitle: "Nursing", status: "SCHEDULED"
+    });
+    await adminDb.collection("ambulance_requests").doc("amb_del").set({
+      patientId: ALICE_UID, pickupAddress: "Tezpur", emergencyType: "GENERAL", status: "DISPATCHED"
+    });
+    await adminDb.collection("payments").doc("pay_del").set({
+      patientId: ALICE_UID, title: "Consult", amount: 500, createdAt: now
+    });
+    await adminDb.collection("notifications").doc("notif_del").set({
+      patientId: ALICE_UID, title: "Booked", isRead: false
+    });
+    await adminDb.collection("reviews").doc("rev_del").set({
+      patientId: ALICE_UID, targetId: "doc_1", rating: 5
+    });
+    await adminDb.collection("support_tickets").doc("tick_del").set({
+      patientId: ALICE_UID, subject: "Help"
+    });
+    await adminDb.collection("insurance_claims").doc("claim_del").set({
+      patientId: ALICE_UID, policyNumber: "POL1", claimedAmount: 1000, status: "SUBMITTED"
+    });
+    await adminDb.collection("medical_records").doc("rec_del").set({
+      patientId: ALICE_UID, title: "Rx", category: "PRESCRIPTION", recordDate: "Today"
+    });
+    await adminDb.collection("chat_messages").doc("msg_sent_del").set({
+      consultationId: "consult_1", senderId: ALICE_UID, recipientId: "doc_1", message: "Hi"
+    });
+    await adminDb.collection("chat_messages").doc("msg_recv_del").set({
+      consultationId: "consult_1", senderId: "doc_1", recipientId: ALICE_UID, message: "Reply"
+    });
+  });
+
+  // Payment receipts remain immutable against updates
+  await assertFails(aliceDb.collection("payments").doc("pay_del").update({ amount: 0 }));
+
+  // Cross-user isolation: Bob cannot delete any of Alice's documents
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).delete());
+  await assertFails(bobDb.collection("appointments").doc("appt_del").delete());
+  await assertFails(bobDb.collection("payments").doc("pay_del").delete());
+  await assertFails(bobDb.collection("chat_messages").doc("msg_sent_del").delete());
+  await assertFails(bobDb.collection("chat_messages").doc("msg_recv_del").delete());
+  await assertFails(bobDb.collection("medical_records").doc("rec_del").delete());
+
+  // Owner (Alice) can permanently delete every single one of her records
+  await assertSucceeds(aliceDb.collection("family_profiles").doc("fam_del").delete());
+  await assertSucceeds(aliceDb.collection("appointments").doc("appt_del").delete());
+  await assertSucceeds(aliceDb.collection("diagnostic_bookings").doc("diag_del").delete());
+  await assertSucceeds(aliceDb.collection("home_care_bookings").doc("hc_del").delete());
+  await assertSucceeds(aliceDb.collection("ambulance_requests").doc("amb_del").delete());
+  await assertSucceeds(aliceDb.collection("payments").doc("pay_del").delete());
+  await assertSucceeds(aliceDb.collection("notifications").doc("notif_del").delete());
+  await assertSucceeds(aliceDb.collection("reviews").doc("rev_del").delete());
+  await assertSucceeds(aliceDb.collection("support_tickets").doc("tick_del").delete());
+  await assertSucceeds(aliceDb.collection("insurance_claims").doc("claim_del").delete());
+  await assertSucceeds(aliceDb.collection("medical_records").doc("rec_del").delete());
+  await assertSucceeds(aliceDb.collection("chat_messages").doc("msg_sent_del").delete());
+  await assertSucceeds(aliceDb.collection("chat_messages").doc("msg_recv_del").delete());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
+});
+
+
+

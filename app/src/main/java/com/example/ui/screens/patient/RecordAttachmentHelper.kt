@@ -128,6 +128,17 @@ object RecordAttachmentHelper {
         }
     }
 
+    fun clearAllLocalAttachments(context: Context) {
+        try {
+            File(context.filesDir, "medical_attachments").deleteRecursively()
+        } catch (_: Exception) {
+        }
+        try {
+            File(context.cacheDir, "camera_captures").deleteRecursively()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun sanitizeName(name: String): String {
         return name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(48)
     }

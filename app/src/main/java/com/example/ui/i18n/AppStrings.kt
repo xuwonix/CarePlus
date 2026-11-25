@@ -195,7 +195,23 @@ data class AppStrings(
     val voiceListenLabel: String,
     val voiceStopSpeakingLabel: String,
     val voiceMessageLabel: String,
-    val voicePermissionDenied: String
+    val voicePermissionDenied: String,
+
+    // Profile & Account Settings (Data Wipe & Permanent Account Deletion)
+    val profileSettingsTitle: String,
+    val profileSettingsSubtitle: String,
+    val clearPreviousDataTitle: String,
+    val clearPreviousDataSubtitle: String,
+    val clearPreviousDataConfirmBody: String,
+    val clearDataConfirmButton: String,
+    val deleteAccountTitle: String,
+    val deleteAccountSubtitle: String,
+    val deleteAccountConfirmTitle: String,
+    val deleteAccountConfirmBody: String,
+    val deleteAccountTypeLabel: String,
+    val deleteAccountConfirmButton: String,
+    val deletingAccountProgress: String,
+    val accountDeletedBanner: String
 ) {
     fun categoryTitle(category: HealthServiceCategory): String = when (category) {
         HealthServiceCategory.SPECIALIST_CONSULT -> catDoctorsTitle
@@ -337,7 +353,22 @@ val EnglishAppStrings = AppStrings(
     voiceListenLabel = "Listen",
     voiceStopSpeakingLabel = "Stop",
     voiceMessageLabel = "Voice message",
-    voicePermissionDenied = "Microphone permission is needed to use Voice Assistance."
+    voicePermissionDenied = "Microphone permission is needed to use Voice Assistance.",
+
+    profileSettingsTitle = "Profile & Account Settings",
+    profileSettingsSubtitle = "Appearance, clear previous data, or permanently delete account",
+    clearPreviousDataTitle = "Clear Previous Appointments & Data",
+    clearPreviousDataSubtitle = "Remove all past bookings, records, claims & chats from the server",
+    clearPreviousDataConfirmBody = "This will permanently remove all your previous appointments, lab bookings, home care visits, ambulance requests, receipts, family members, saved insurance policies, health records, and chats from the server. Your account will remain signed in.",
+    clearDataConfirmButton = "Clear All Data",
+    deleteAccountTitle = "Permanently Delete Account",
+    deleteAccountSubtitle = "Erase your profile, appointments, records & login from the server forever",
+    deleteAccountConfirmTitle = "Delete Account Permanently?",
+    deleteAccountConfirmBody = "This action cannot be undone. Your Nidanmitra login, medical profile, appointments, lab bookings, home care visits, health locker records, receipts, and chat history will be permanently erased from the server.",
+    deleteAccountTypeLabel = "Type DELETE to confirm",
+    deleteAccountConfirmButton = "Delete Account Forever",
+    deletingAccountProgress = "Deleting account & server data...",
+    accountDeletedBanner = "Your account and all server data have been permanently deleted."
 )
 
 val HindiAppStrings = AppStrings(
@@ -461,7 +492,22 @@ val HindiAppStrings = AppStrings(
     voiceListenLabel = "सुनें",
     voiceStopSpeakingLabel = "रोकें",
     voiceMessageLabel = "वॉइस संदेश",
-    voicePermissionDenied = "वॉइस सहायता के लिए माइक्रोफ़ोन अनुमति आवश्यक है।"
+    voicePermissionDenied = "वॉइस सहायता के लिए माइक्रोफ़ोन अनुमति आवश्यक है।",
+
+    profileSettingsTitle = "प्रोफ़ाइल और खाता सेटिंग्स",
+    profileSettingsSubtitle = "थीम, पुराना डेटा हटाएँ, या खाता स्थायी रूप से मिटाएँ",
+    clearPreviousDataTitle = "पिछले अपॉइंटमेंट और डेटा हटाएँ",
+    clearPreviousDataSubtitle = "सर्वर से सभी पुरानी बुकिंग, रिकॉर्ड, क्लेम और चैट हटाएँ",
+    clearPreviousDataConfirmBody = "इससे सर्वर से आपके सभी पिछले अपॉइंटमेंट, लैब बुकिंग, होम केयर विज़िट, एम्बुलेंस अनुरोध, रसीदें, परिवार के सदस्य, बीमा पॉलिसी, स्वास्थ्य रिकॉर्ड और चैट स्थायी रूप से हट जाएँगे। आपका खाता साइन इन रहेगा।",
+    clearDataConfirmButton = "सभी डेटा हटाएँ",
+    deleteAccountTitle = "खाता स्थायी रूप से मिटाएँ",
+    deleteAccountSubtitle = "अपना प्रोफ़ाइल, अपॉइंटमेंट, रिकॉर्ड और लॉगिन सर्वर से हमेशा के लिए हटाएँ",
+    deleteAccountConfirmTitle = "क्या आप खाता स्थायी रूप से मिटाना चाहते हैं?",
+    deleteAccountConfirmBody = "यह क्रिया वापस नहीं की जा सकती। आपका निदानमित्र लॉगिन, मेडिकल प्रोफ़ाइल, अपॉइंटमेंट, लैब बुकिंग, होम केयर, हेल्थ लॉकर रिकॉर्ड, रसीदें और चैट इतिहास सर्वर से स्थायी रूप से मिटा दिया जाएगा।",
+    deleteAccountTypeLabel = "पुष्टि के लिए DELETE लिखें",
+    deleteAccountConfirmButton = "खाता हमेशा के लिए मिटाएँ",
+    deletingAccountProgress = "खाता और सर्वर डेटा मिटाया जा रहा है...",
+    accountDeletedBanner = "आपका खाता और सर्वर का सारा डेटा स्थायी रूप से मिटा दिया गया है।"
 )
 
 val AssameseAppStrings = AppStrings(
@@ -585,7 +631,22 @@ val AssameseAppStrings = AppStrings(
     voiceListenLabel = "শুনক",
     voiceStopSpeakingLabel = "ৰখাওক",
     voiceMessageLabel = "ভইচ বাৰ্তা",
-    voicePermissionDenied = "ভইচ সহায়তা ব্যৱহাৰ কৰিবলৈ মাইক্ৰ'ফোনৰ অনুমতি প্ৰয়োজন।"
+    voicePermissionDenied = "ভইচ সহায়তা ব্যৱহাৰ কৰিবলৈ মাইক্ৰ'ফোনৰ অনুমতি প্ৰয়োজন।",
+
+    profileSettingsTitle = "প্ৰফাইল আৰু একাউণ্ট ছেটিংছ",
+    profileSettingsSubtitle = "থীম, আগৰ তথ্য মচক, বা একাউণ্ট স্থায়ীভাৱে বিলোপ কৰক",
+    clearPreviousDataTitle = "আগৰ এপইণ্টমেণ্ট আৰু তথ্য মচক",
+    clearPreviousDataSubtitle = "চাৰ্ভাৰৰ পৰা সকলো পুৰণি বুকিং, ৰেকৰ্ড, ক্লেইম আৰু চ্যাট মচক",
+    clearPreviousDataConfirmBody = "ই চাৰ্ভাৰৰ পৰা আপোনাৰ সকলো পুৰণি এপইণ্টমেণ্ট, লেব বুকিং, হোম কেয়াৰ, এম্বুলেন্স অনুৰোধ, ৰচিদ, পৰিয়ালৰ সদস্য, বীমা পলিচি, স্বাস্থ্য ৰেকৰ্ড আৰু চ্যাট স্থায়ীভাৱে মচি পেলাব। আপোনাৰ একাউণ্ট ছাইন ইন হৈ থাকিব।",
+    clearDataConfirmButton = "সকলো তথ্য মচক",
+    deleteAccountTitle = "একাউণ্ট স্থায়ীভাৱে বিলোপ কৰক",
+    deleteAccountSubtitle = "আপোনাৰ প্ৰফাইল, এপইণ্টমেণ্ট, ৰেকৰ্ড আৰু লগইন চাৰ্ভাৰৰ পৰা চিৰদিনৰ বাবে মচি পেলাওক",
+    deleteAccountConfirmTitle = "একাউণ্ট স্থায়ীভাৱে বিলোপ কৰিবনে?",
+    deleteAccountConfirmBody = "এই কাৰ্য উভতাই আনিব নোৱাৰি। আপোনাৰ নিদানমিত্ৰ লগইন, চিকিৎসা প্ৰফাইল, এপইণ্টমেণ্ট, লেব বুকিং, হোম কেয়াৰ, হেল্থ লকাৰ ৰেকৰ্ড, ৰচিদ আৰু চ্যাট ইতিহাস চাৰ্ভাৰৰ পৰা চিৰদিনৰ বাবে মচি পেলোৱা হ'ব।",
+    deleteAccountTypeLabel = "নিশ্চিত কৰিবলৈ DELETE লিখক",
+    deleteAccountConfirmButton = "একাউণ্ট চিৰদিনৰ বাবে বিলোপ কৰক",
+    deletingAccountProgress = "একাউণ্ট আৰু চাৰ্ভাৰৰ তথ্য বিলোপ হৈ আছে...",
+    accountDeletedBanner = "আপোনাৰ একাউণ্ট আৰু চাৰ্ভাৰৰ সকলো তথ্য স্থায়ীভাৱে বিলোপ কৰা হ'ল।"
 )
 
 fun stringsForLanguage(language: AppLanguage): AppStrings = when (language) {

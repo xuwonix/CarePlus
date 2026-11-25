@@ -109,7 +109,8 @@ service cloud.firestore {
                     request.resource.data.patientId == request.auth.uid &&
                     request.resource.data.amount is number &&
                     request.resource.data.title is string;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource.data.patientId == request.auth.uid;
     }
 
     // Notifications
@@ -199,7 +200,10 @@ service cloud.firestore {
         resource.data.senderId == request.auth.uid ||
         resource.data.recipientId == request.auth.uid
       );
-      allow delete: if isAuthenticated() && resource.data.senderId == request.auth.uid;
+      allow delete: if isAuthenticated() && (
+        resource.data.senderId == request.auth.uid ||
+        resource.data.recipientId == request.auth.uid
+      );
     }
 
     function isValidChatMessage(data) {
@@ -215,6 +219,43 @@ service cloud.firestore {
              (!('attachmentPath' in data) || (data.attachmentPath is string && data.attachmentPath.size() <= 1024)) &&
              (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 256)) &&
              (data.message.size() > 0 || ('attachmentPath' in data && data.attachmentPath.size() > 0));
+    }
+
+    // Backend-managed Healthcare Directory & Catalog collections
+    // Readable by authenticated patients; writable only by backend Admin SDK / Console
+    match /specialists/{specialistId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /facilities/{facilityId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /diagnostic_centers/{centerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /home_care_services/{serviceId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /insurance_partners/{partnerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /procedure_guides/{guideId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /specialties/{specialtyId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
     }
   }
 }

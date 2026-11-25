@@ -225,6 +225,116 @@
         "attachmentName": { "type": "string" },
         "createdAt": { "type": "timestamp" }
       }
+    },
+    "Specialist": {
+      "collection": "specialists",
+      "fields": {
+        "name": { "type": "string" },
+        "title": { "type": "string" },
+        "specialty": { "type": "string" },
+        "experienceYears": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "clinicHospital": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "address": { "type": "string" },
+        "fee": { "type": "number" },
+        "nextAvailableSlot": { "type": "string" },
+        "bio": { "type": "string" },
+        "qualifications": { "type": "string" },
+        "languages": { "type": "array" },
+        "offersVideoConsult": { "type": "boolean" },
+        "availableDays": { "type": "array" },
+        "timeSlots": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" }
+      }
+    },
+    "Facility": {
+      "collection": "facilities",
+      "fields": {
+        "name": { "type": "string" },
+        "facilityType": { "type": "string" },
+        "address": { "type": "string" },
+        "distanceKm": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "isOpen24x7": { "type": "boolean" },
+        "hasEmergencyUnit": { "type": "boolean" },
+        "providesHomeCollection": { "type": "boolean" },
+        "departments": { "type": "array" },
+        "waitTimeMinutes": { "type": "number" },
+        "phone": { "type": "string" },
+        "accreditation": { "type": "string" },
+        "acceptsCashlessInsurance": { "type": "boolean" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" }
+      }
+    },
+    "DiagnosticCenter": {
+      "collection": "diagnostic_centers",
+      "fields": {
+        "name": { "type": "string" },
+        "address": { "type": "string" },
+        "distanceKm": { "type": "number" },
+        "rating": { "type": "number" },
+        "providesHomeCollection": { "type": "boolean" },
+        "accreditation": { "type": "string" },
+        "operatingHours": { "type": "string" },
+        "testsOffered": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" }
+      }
+    },
+    "HomeCareService": {
+      "collection": "home_care_services",
+      "fields": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "duration": { "type": "string" },
+        "description": { "type": "string" },
+        "price": { "type": "number" },
+        "providerTeam": { "type": "string" }
+      }
+    },
+    "InsurancePartner": {
+      "collection": "insurance_partners",
+      "fields": {
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "featuredPlan": { "type": "string" },
+        "startingAnnualPremium": { "type": "number" },
+        "coverRange": { "type": "string" },
+        "cashlessHospitalsLabel": { "type": "string" },
+        "claimSettlementRatio": { "type": "string" },
+        "highlights": { "type": "array" },
+        "isGovtScheme": { "type": "boolean" },
+        "advisorName": { "type": "string" },
+        "advisorPhone": { "type": "string" }
+      }
+    },
+    "ProcedureGuide": {
+      "collection": "procedure_guides",
+      "fields": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "summary": { "type": "string" },
+        "estimatedDuration": { "type": "string" },
+        "anesthesiaType": { "type": "string" },
+        "recoveryDays": { "type": "number" },
+        "preparationChecklist": { "type": "array" },
+        "procedureOverview": { "type": "string" },
+        "postCareInstructions": { "type": "array" },
+        "warningRedFlags": { "type": "array" }
+      }
+    },
+    "Specialty": {
+      "collection": "specialties",
+      "fields": {
+        "name": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "doctorCount": { "type": "number" }
+      }
     }
   }
 }

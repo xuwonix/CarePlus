@@ -44,6 +44,29 @@ import com.example.data.model.DiagnosticTest
 import com.example.data.model.FamilyMember
 import com.example.data.model.HomeCareService
 import com.example.data.model.Specialist
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+private fun upcomingBookingDates(includeToday: Boolean, count: Int = 4): List<String> {
+    val formatter = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+    val cal = Calendar.getInstance()
+    val result = mutableListOf<String>()
+    val startOffset = if (includeToday) 0 else 1
+    for (i in 0 until count) {
+        val dayOffset = startOffset + i
+        val label = when (dayOffset) {
+            0 -> "Today"
+            1 -> "Tomorrow"
+            else -> {
+                val c = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, dayOffset) }
+                formatter.format(c.time)
+            }
+        }
+        result.add(label)
+    }
+    return result
+}
 
 @Composable
 fun AmbulanceDispatchModal(
@@ -249,9 +272,15 @@ fun BookSpecialistModal(
     val memberOptions = remember(familyMembers) {
         listOf("Self") + familyMembers.map { "${it.name} (${it.relationship})" }
     }
+    val availableDayOptions = remember(specialist.availableDays) {
+        specialist.availableDays.ifEmpty { upcomingBookingDates(includeToday = false, count = 4) }
+    }
+    val availableSlotOptions = remember(specialist.timeSlots) {
+        specialist.timeSlots.ifEmpty { listOf("09:30 AM", "11:00 AM", "04:00 PM", "06:00 PM") }
+    }
     var selectedMember by remember { mutableStateOf("Self") }
-    var selectedDay by remember { mutableStateOf(specialist.availableDays.firstOrNull() ?: "Tomorrow") }
-    var selectedSlot by remember { mutableStateOf(specialist.timeSlots.firstOrNull() ?: "10:30 AM") }
+    var selectedDay by remember { mutableStateOf(availableDayOptions.first()) }
+    var selectedSlot by remember { mutableStateOf(availableSlotOptions.first()) }
     var selectedMode by remember { mutableStateOf("IN_CLINIC") }
     var notesText by remember { mutableStateOf("") }
     var selectedPayment by remember { mutableStateOf("UPI (GPay / PhonePe / Paytm)") }
@@ -315,7 +344,7 @@ fun BookSpecialistModal(
 
                 Text("Select Date:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(specialist.availableDays) { day ->
+                    items(availableDayOptions) { day ->
                         FilterChip(
                             selected = selectedDay == day,
                             onClick = { selectedDay = day },
@@ -326,7 +355,7 @@ fun BookSpecialistModal(
 
                 Text("Select Time Slot:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(specialist.timeSlots) { slot ->
+                    items(availableSlotOptions) { slot ->
                         FilterChip(
                             selected = selectedSlot == slot,
                             onClick = { selectedSlot = slot },
@@ -394,7 +423,7 @@ fun BookDiagnosticModal(
     val memberOptions = remember(familyMembers) {
         listOf("Self") + familyMembers.map { "${it.name} (${it.relationship})" }
     }
-    val dateOptions = listOf("Tomorrow", "Fri Nov 20", "Sat Nov 21")
+    val dateOptions = remember { upcomingBookingDates(includeToday = false, count = 4) }
     val timeWindows = listOf("07:00 AM - 08:30 AM", "09:00 AM - 10:30 AM", "04:00 PM - 05:30 PM")
     val paymentMethods = listOf(
         "UPI (GPay / PhonePe / Paytm)",
@@ -528,7 +557,7 @@ fun BookHomeCareModal(
     val memberOptions = remember(familyMembers) {
         listOf("Self") + familyMembers.map { "${it.name} (${it.relationship})" }
     }
-    val dateOptions = listOf("Today", "Tomorrow", "Fri Nov 20", "Sat Nov 21")
+    val dateOptions = remember { upcomingBookingDates(includeToday = true, count = 4) }
     val windows = listOf("09:00 AM - 11:00 AM", "12:00 PM - 02:00 PM", "04:00 PM - 06:00 PM")
     val paymentMethods = listOf(
         "UPI (GPay / PhonePe / Paytm)",
@@ -629,7 +658,7 @@ fun RescheduleBookingModal(
     onDismiss: () -> Unit,
     onConfirm: (newDate: String, newSlot: String) -> Unit
 ) {
-    val dates = listOf("Tomorrow", "Fri Nov 20", "Sat Nov 21", "Mon Nov 23")
+    val dates = remember { upcomingBookingDates(includeToday = false, count = 4) }
     val slots = listOf("09:00 AM", "10:30 AM", "02:00 PM", "04:30 PM", "06:00 PM")
 
     var selectedDate by remember { mutableStateOf(dates.first()) }

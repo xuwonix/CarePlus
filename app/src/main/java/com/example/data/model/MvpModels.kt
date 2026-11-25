@@ -23,14 +23,16 @@ data class FamilyMember(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
 data class HomeCareService(
-    val id: String,
-    val title: String,
-    val category: String, // NURSING, PHYSIOTHERAPY, ELDERLY_CARE, DOCTOR_VISIT, IV_THERAPY
-    val duration: String,
-    val description: String,
-    val price: Double,
-    val providerTeam: String
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val category: String = "NURSING", // NURSING, PHYSIOTHERAPY, ELDERLY_CARE, DOCTOR_VISIT, IV_THERAPY
+    val duration: String = "",
+    val description: String = "",
+    val price: Double = 0.0,
+    val providerTeam: String = ""
 )
 
 @Keep

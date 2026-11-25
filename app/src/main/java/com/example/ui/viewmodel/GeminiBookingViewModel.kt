@@ -8,10 +8,10 @@ import com.example.data.model.DiagnosticTest
 import com.example.data.model.HomeCareService
 import com.example.data.model.NearbyFacility
 import com.example.data.model.Specialist
-import com.example.data.repository.HealthcareCatalog
 import com.example.ui.i18n.AppLanguage
 import com.google.firebase.Firebase
 import com.google.firebase.ai.Chat
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
@@ -62,21 +62,14 @@ data class GeminiBookingState(
 
 class GeminiBookingViewModel : ViewModel() {
 
-    private val specialists by lazy { HealthcareCatalog.getLocalSpecialists() }
-    private val diagnosticCenters by lazy { HealthcareCatalog.getLocalDiagnosticCenters() }
-    private val homeCareServices by lazy { HealthcareCatalog.getHomeCareServices() }
-    private val facilities by lazy { HealthcareCatalog.getNearbyHospitalsAndCenters("Mission Chariali, Tezpur") }
+    private var specialists: List<Specialist> = emptyList()
+    private var diagnosticCenters: List<DiagnosticCenter> = emptyList()
+    private var homeCareServices: List<HomeCareService> = emptyList()
+    private var facilities: List<NearbyFacility> = emptyList()
 
-    private val model by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
-            systemInstruction = content {
-                text(buildSystemInstruction())
-            }
-        )
-    }
-
+    private var generativeModel: GenerativeModel? = null
     private var chatSession: Chat? = null
+    private var catalogSignature: Int = 0
 
     private val _state = MutableStateFlow(
         GeminiBookingState(
@@ -87,8 +80,44 @@ class GeminiBookingViewModel : ViewModel() {
     )
     val state: StateFlow<GeminiBookingState> = _state.asStateFlow()
 
+    fun syncBackendCatalog(
+        liveSpecialists: List<Specialist>,
+        liveDiagnosticCenters: List<DiagnosticCenter>,
+        liveHomeCareServices: List<HomeCareService>,
+        liveFacilities: List<NearbyFacility>
+    ) {
+        val newSig = listOf(
+            liveSpecialists.map { it.id },
+            liveDiagnosticCenters.map { it.id },
+            liveHomeCareServices.map { it.id },
+            liveFacilities.map { it.id }
+        ).hashCode()
+        specialists = liveSpecialists
+        diagnosticCenters = liveDiagnosticCenters
+        homeCareServices = liveHomeCareServices
+        facilities = liveFacilities
+        if (newSig != catalogSignature) {
+            catalogSignature = newSig
+            // Rebuild model lazily with latest backend directory when session hasn't started yet
+            val hasUserMessages = _state.value.messages.any { it.isFromUser }
+            if (!hasUserMessages) {
+                generativeModel = null
+                chatSession = null
+            }
+        }
+    }
+
+    private fun getOrCreateModel(): GenerativeModel {
+        return generativeModel ?: Firebase.ai.generativeModel(
+            modelName = "gemini-3.8-flash",
+            systemInstruction = content {
+                text(buildSystemInstruction())
+            }
+        ).also { generativeModel = it }
+    }
+
     private fun getOrStartChat(): Chat {
-        return chatSession ?: model.startChat().also { chatSession = it }
+        return chatSession ?: getOrCreateModel().startChat().also { chatSession = it }
     }
 
     fun syncLanguage(language: AppLanguage) {
@@ -104,6 +133,7 @@ class GeminiBookingViewModel : ViewModel() {
     }
 
     fun resetConversation() {
+        generativeModel = null
         chatSession = null
         val current = _state.value
         _state.update {
@@ -514,20 +544,36 @@ class GeminiBookingViewModel : ViewModel() {
     }
 
     private fun buildSystemInstruction(): String {
-        val doctorsCatalog = specialists.joinToString("\n") { doc ->
-            "- id=${doc.id} | ${doc.name} | Specialty: ${doc.specialty} | Hospital: ${doc.clinicHospital} (hospitalId=${doc.hospitalId}) | Address: ${doc.address} | Fee: ₹${doc.fee.toInt()} | Next: ${doc.nextAvailableSlot} | Video: ${if (doc.offersVideoConsult) "Yes" else "No"}"
-        }
-        val labsCatalog = diagnosticCenters.joinToString("\n") { center ->
-            val tests = center.testsOffered.joinToString("; ") { t ->
-                "testId=${t.id}: ${t.name} (₹${t.price.toInt()}, ${t.turnaroundTime})"
+        val doctorsCatalog = if (specialists.isEmpty()) {
+            "(No doctors currently listed in backend directory)"
+        } else {
+            specialists.joinToString("\n") { doc ->
+                "- id=${doc.id} | ${doc.name} | Specialty: ${doc.specialty} | Hospital: ${doc.clinicHospital} (hospitalId=${doc.hospitalId}) | Address: ${doc.address} | Fee: ₹${doc.fee.toInt()} | Next: ${doc.nextAvailableSlot} | Video: ${if (doc.offersVideoConsult) "Yes" else "No"}"
             }
-            "- centerId=${center.id} | ${center.name} | Address: ${center.address} | HomePickup: ${center.providesHomeCollection} | Tests: $tests"
         }
-        val homeCareCatalog = homeCareServices.joinToString("\n") { svc ->
-            "- serviceId=${svc.id} | ${svc.title} (${svc.duration}) | ₹${svc.price.toInt()} | ${svc.description}"
+        val labsCatalog = if (diagnosticCenters.isEmpty()) {
+            "(No diagnostic centers currently listed in backend directory)"
+        } else {
+            diagnosticCenters.joinToString("\n") { center ->
+                val tests = center.testsOffered.joinToString("; ") { t ->
+                    "testId=${t.id}: ${t.name} (₹${t.price.toInt()}, ${t.turnaroundTime})"
+                }
+                "- centerId=${center.id} | ${center.name} | Address: ${center.address} | HomePickup: ${center.providesHomeCollection} | Tests: $tests"
+            }
         }
-        val facilitiesCatalog = facilities.joinToString("\n") { fac ->
-            "- facilityId=${fac.id} | ${fac.name} (${fac.facilityType}) | Address: ${fac.address} | 24x7ER: ${fac.hasEmergencyUnit} | Phone: ${fac.phone}"
+        val homeCareCatalog = if (homeCareServices.isEmpty()) {
+            "(No home care services currently listed in backend directory)"
+        } else {
+            homeCareServices.joinToString("\n") { svc ->
+                "- serviceId=${svc.id} | ${svc.title} (${svc.duration}) | ₹${svc.price.toInt()} | ${svc.description}"
+            }
+        }
+        val facilitiesCatalog = if (facilities.isEmpty()) {
+            "(No hospitals/clinics currently listed in backend directory)"
+        } else {
+            facilities.joinToString("\n") { fac ->
+                "- facilityId=${fac.id} | ${fac.name} (${fac.facilityType}) | Address: ${fac.address} | 24x7ER: ${fac.hasEmergencyUnit} | Phone: ${fac.phone}"
+            }
         }
 
         return """

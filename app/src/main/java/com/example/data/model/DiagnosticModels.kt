@@ -6,26 +6,30 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+@Keep
+@IgnoreExtraProperties
 data class DiagnosticTest(
-    val id: String,
-    val name: String,
-    val category: String, // BLOOD_WORK, RADIOLOGY, CARDIOLOGY, PATHOLOGY
-    val sampleType: String,
-    val turnaroundTime: String,
-    val preparationSummary: String,
-    val price: Double
+    val id: String = "",
+    val name: String = "",
+    val category: String = "BLOOD_WORK", // BLOOD_WORK, RADIOLOGY, CARDIOLOGY, PATHOLOGY
+    val sampleType: String = "",
+    val turnaroundTime: String = "",
+    val preparationSummary: String = "",
+    val price: Double = 0.0
 )
 
+@Keep
+@IgnoreExtraProperties
 data class DiagnosticCenter(
-    val id: String,
-    val name: String,
-    val address: String,
-    val distanceKm: Double,
-    val rating: Double,
-    val providesHomeCollection: Boolean,
-    val accreditation: String = "NABL & CAP Accredited",
-    val operatingHours: String = "06:30 AM - 09:00 PM",
-    val testsOffered: List<DiagnosticTest>,
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val address: String = "",
+    val distanceKm: Double = 0.0,
+    val rating: Double = 0.0,
+    val providesHomeCollection: Boolean = false,
+    val accreditation: String = "",
+    val operatingHours: String = "",
+    val testsOffered: List<DiagnosticTest> = emptyList(),
     val latitude: Double = 0.0,
     val longitude: Double = 0.0
 )

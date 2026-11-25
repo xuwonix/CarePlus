@@ -71,7 +71,8 @@ import java.util.Locale
 fun SubmitInsuranceClaimModal(
     userPolicies: List<UserInsurancePolicy> = emptyList(),
     preselectedPolicy: UserInsurancePolicy? = null,
-    defaultHospital: String = "Baptist Christian Hospital, Tezpur",
+    defaultHospital: String = "",
+    availableHospitals: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onConfirm: (policy: String, provider: String, hospital: String, procedure: String, amount: Double, claimType: String, docRef: String) -> Unit
 ) {
@@ -84,12 +85,7 @@ fun SubmitInsuranceClaimModal(
     var amountText by remember { mutableStateOf("") }
     var claimType by remember { mutableStateOf("CASHLESS") }
 
-    val localHospitals = listOf(
-        "Baptist Christian Hospital, Tezpur",
-        "Tezpur Medical College & Hospital (TMCH)",
-        "Biswanath Chariali Civil Hospital",
-        "Pragati Hospital & Research Centre, Biswanath"
-    )
+    val localHospitals = availableHospitals
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -147,7 +143,7 @@ fun SubmitInsuranceClaimModal(
                     value = insurerName,
                     onValueChange = { insurerName = it },
                     label = { Text("Insurance Company *") },
-                    placeholder = { Text("e.g. Star Health, HDFC ERGO, PM-JAY") },
+                    placeholder = { Text("Enter insurance company name") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -160,14 +156,16 @@ fun SubmitInsuranceClaimModal(
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                Text("Quick Pick Hospital:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(localHospitals) { hosp ->
-                        FilterChip(
-                            selected = hospitalName == hosp,
-                            onClick = { hospitalName = hosp },
-                            label = { Text(hosp.substringBefore(","), style = MaterialTheme.typography.labelSmall) }
-                        )
+                if (localHospitals.isNotEmpty()) {
+                    Text("Quick Pick Hospital:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(localHospitals) { hosp ->
+                            FilterChip(
+                                selected = hospitalName == hosp,
+                                onClick = { hospitalName = hosp },
+                                label = { Text(hosp.substringBefore(","), style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
                     }
                 }
 
@@ -539,7 +537,7 @@ fun AddMedicalRecordModal(
                     value = doctor,
                     onValueChange = { doctor = it },
                     label = { Text("Doctor or Lab Name (optional)") },
-                    placeholder = { Text("e.g. Apollo Tezpur or Dr. Baruah") },
+                    placeholder = { Text("e.g. Hospital, clinic, or doctor name") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )

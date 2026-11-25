@@ -295,7 +295,7 @@ fun PatientOnboardingScreen(
                             value = emergencyContactName,
                             onValueChange = { emergencyContactName = it },
                             label = { Text("Emergency Contact Name & Relation") },
-                            placeholder = { Text("e.g. Ankur Das (Spouse)") },
+                            placeholder = { Text("Emergency contact full name & relation") },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("onboarding_ice_name_input"),

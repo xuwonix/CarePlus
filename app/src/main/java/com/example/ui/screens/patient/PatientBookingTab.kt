@@ -178,7 +178,10 @@ private fun DoctorsBookingSection(
     onOpenAiBookingHelper: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val specialties = listOf("All", "Cardiology", "Neurology", "Orthopedics", "Pediatrics", "Gynecology", "Dermatology", "General Medicine")
+    val specialties = remember(specialists) {
+        val dynamic = specialists.mapNotNull { it.specialty.trim().takeIf { s -> s.isNotBlank() } }.distinct().sorted()
+        listOf("All") + dynamic
+    }
     var videoOnly by remember { mutableStateOf(false) }
     var sortByFee by remember { mutableStateOf(false) }
 
@@ -252,17 +255,57 @@ private fun DoctorsBookingSection(
             }
         }
 
-        items(filtered) { specialist ->
-            val isBooked = specialist.id in bookedSpecialistIds
-            BookingSpecialistCard(
-                specialist = specialist,
-                isBooked = isBooked,
-                onOpenProfile = { onOpenProfile(specialist) },
-                onBook = { onBook(specialist) },
-                onChat = {
-                    if (isBooked) onChat(specialist) else onLockedChatAttempt(specialist)
+        if (filtered.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MedicalServices,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (specialists.isEmpty()) "No doctors listed yet" else "No doctors match your filter",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (specialists.isEmpty()) {
+                                "Doctors synced from the live backend will appear here automatically."
+                            } else {
+                                "Try clearing your search or choosing another specialty filter."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-            )
+            }
+        } else {
+            items(filtered) { specialist ->
+                val isBooked = specialist.id in bookedSpecialistIds
+                BookingSpecialistCard(
+                    specialist = specialist,
+                    isBooked = isBooked,
+                    onOpenProfile = { onOpenProfile(specialist) },
+                    onBook = { onBook(specialist) },
+                    onChat = {
+                        if (isBooked) onChat(specialist) else onLockedChatAttempt(specialist)
+                    }
+                )
+            }
         }
     }
 }
@@ -428,7 +471,7 @@ private fun DiagnosticsBookingSection(
             )
         }
 
-        items(centers) { center ->
+        val matchedCenters = centers.mapNotNull { center ->
             val matchingTests = if (searchQuery.isBlank()) {
                 center.testsOffered
             } else {
@@ -438,8 +481,49 @@ private fun DiagnosticsBookingSection(
                         center.name.contains(searchQuery, ignoreCase = true)
                 }
             }
+            if (matchingTests.isNotEmpty()) center to matchingTests else null
+        }
 
-            if (matchingTests.isNotEmpty()) {
+        if (matchedCenters.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (centers.isEmpty()) "No diagnostic centres listed yet" else "No matching lab tests found",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (centers.isEmpty()) {
+                                "Diagnostic centres and lab tests synced from the backend will appear here automatically."
+                            } else {
+                                "Try searching with another test name or clearing the search box."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else {
+            items(matchedCenters) { (center, matchingTests) ->
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

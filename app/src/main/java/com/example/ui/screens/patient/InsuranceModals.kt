@@ -61,19 +61,12 @@ import java.io.File
 @Composable
 fun AddInsurancePolicyModal(
     defaultMembers: String = "Self",
+    availableInsurers: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onConfirm: (UserInsurancePolicy) -> Unit
 ) {
     val context = LocalContext.current
-    val quickInsurers = listOf(
-        "Star Health Insurance",
-        "HDFC ERGO Health",
-        "Niva Bupa",
-        "Care Health",
-        "ICICI Lombard",
-        "New India Assurance",
-        "PM-JAY / MMAAY (Assam)"
-    )
+    val quickInsurers = availableInsurers
     val policyTypes = listOf("Family Floater", "Individual", "Corporate / Group", "Govt. Scheme")
     val quickCovers = listOf(
         "₹3L" to "300000",
@@ -87,8 +80,8 @@ fun AddInsurancePolicyModal(
     var planName by remember { mutableStateOf("") }
     var policyNumber by remember { mutableStateOf("") }
     var policyType by remember { mutableStateOf("Family Floater") }
-    var sumInsuredText by remember { mutableStateOf("500000") }
-    var validUntil by remember { mutableStateOf("Mar 2027") }
+    var sumInsuredText by remember { mutableStateOf("") }
+    var validUntil by remember { mutableStateOf("") }
     var coveredMembers by remember { mutableStateOf(defaultMembers) }
 
     var attachment by remember { mutableStateOf<SavedAttachment?>(null) }
@@ -186,20 +179,22 @@ fun AddInsurancePolicyModal(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Quick Select Insurer:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(quickInsurers) { company ->
-                        FilterChip(
-                            selected = insurerName.equals(company, ignoreCase = true),
-                            onClick = {
-                                insurerName = company
-                                if (company.contains("PM-JAY")) {
-                                    policyType = "Govt. Scheme"
-                                    sumInsuredText = "500000"
-                                }
-                            },
-                            label = { Text(company, style = MaterialTheme.typography.labelSmall) }
-                        )
+                if (quickInsurers.isNotEmpty()) {
+                    Text("Quick Select Insurer:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(quickInsurers) { company ->
+                            FilterChip(
+                                selected = insurerName.equals(company, ignoreCase = true),
+                                onClick = {
+                                    insurerName = company
+                                    if (company.contains("PM-JAY")) {
+                                        policyType = "Govt. Scheme"
+                                        sumInsuredText = "500000"
+                                    }
+                                },
+                                label = { Text(company, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
                     }
                 }
 
@@ -207,7 +202,7 @@ fun AddInsurancePolicyModal(
                     value = insurerName,
                     onValueChange = { insurerName = it },
                     label = { Text("Insurance Company Name *") },
-                    placeholder = { Text("e.g. Star Health, HDFC ERGO, LIC...") },
+                    placeholder = { Text("Enter insurance company name") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -219,7 +214,7 @@ fun AddInsurancePolicyModal(
                     value = planName,
                     onValueChange = { planName = it },
                     label = { Text("Plan Name (optional)") },
-                    placeholder = { Text("e.g. Family Health Optima, Optima Secure") },
+                    placeholder = { Text("Enter health plan name") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -231,7 +226,7 @@ fun AddInsurancePolicyModal(
                     value = policyNumber,
                     onValueChange = { policyNumber = it },
                     label = { Text("Policy Number / Health Card ID *") },
-                    placeholder = { Text("e.g. P/141112/01/2026/004821") },
+                    placeholder = { Text("Enter your policy number or health card ID") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -275,7 +270,7 @@ fun AddInsurancePolicyModal(
                         value = validUntil,
                         onValueChange = { validUntil = it },
                         label = { Text("Valid Until") },
-                        placeholder = { Text("Mar 2027") },
+                        placeholder = { Text("MM / YYYY") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)

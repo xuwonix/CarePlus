@@ -95,10 +95,10 @@ import com.example.data.model.ProcedureGuide
 import com.example.data.model.Specialist
 import com.example.data.model.UserInsurancePolicy
 import com.example.data.model.UserProfile
-import com.example.data.repository.HealthcareCatalog
 import com.example.data.repository.HealthcareRepository
 import com.example.ui.screens.auth.AuthScreen
 import com.example.ui.screens.auth.appSignOut
+import com.example.ui.screens.auth.reauthenticateWithGoogle
 import com.example.ui.screens.chat.ChatConsultationScreen
 import com.example.ui.screens.chat.GeminiBookingChatScreen
 import com.example.ui.screens.patient.AddFamilyMemberModal
@@ -168,6 +168,7 @@ fun CarePulseRootApp() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var selectedLanguage by remember { mutableStateOf(LanguagePreferences.load(context)) }
     var darkModeOverride by remember { mutableStateOf(ThemePreferences.loadOverride(context)) }
+    var authBannerMessage by remember { mutableStateOf<String?>(null) }
     val isDarkMode = darkModeOverride ?: false
 
     val onSelectLanguage: (AppLanguage) -> Unit = { lang ->
@@ -201,7 +202,10 @@ fun CarePulseRootApp() {
                     onSelectLanguage = onSelectLanguage,
                     isDarkMode = isDarkMode,
                     onToggleDarkMode = onToggleDarkMode,
+                    statusBannerMessage = authBannerMessage,
+                    onDismissStatusBanner = { authBannerMessage = null },
                     onAuthSuccess = {
+                        authBannerMessage = null
                         currentUser = Firebase.auth.currentUser
                     }
                 )
@@ -218,6 +222,10 @@ fun CarePulseRootApp() {
                         isDarkMode = isDarkMode,
                         onToggleDarkMode = onToggleDarkMode,
                         onSignOutRequested = {
+                            currentUser = null
+                        },
+                        onAccountDeleted = { confirmationMessage ->
+                            authBannerMessage = confirmationMessage
                             currentUser = null
                         }
                     )
@@ -236,7 +244,8 @@ fun PatientMainApp(
     onSelectLanguage: (AppLanguage) -> Unit,
     isDarkMode: Boolean,
     onToggleDarkMode: (Boolean) -> Unit,
-    onSignOutRequested: () -> Unit
+    onSignOutRequested: () -> Unit,
+    onAccountDeleted: (String) -> Unit
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -294,6 +303,20 @@ fun PatientMainApp(
             snackbarHostState.showSnackbar(msg)
             viewModel.clearFeedback()
         }
+    }
+
+    LaunchedEffect(
+        uiState.specialists,
+        uiState.diagnosticCenters,
+        uiState.homeCareServices,
+        uiState.nearbyFacilities
+    ) {
+        geminiBookingViewModel.syncBackendCatalog(
+            liveSpecialists = uiState.specialists,
+            liveDiagnosticCenters = uiState.diagnosticCenters,
+            liveHomeCareServices = uiState.homeCareServices,
+            liveFacilities = uiState.nearbyFacilities
+        )
     }
 
     when {
@@ -740,6 +763,8 @@ fun PatientMainApp(
                                         claims = uiState.patientInsuranceClaims,
                                         isDarkMode = isDarkMode,
                                         onToggleDarkMode = onToggleDarkMode,
+                                        isClearingData = uiState.isClearingData,
+                                        isDeletingAccount = uiState.isDeletingAccount,
                                         onEditProfile = { showEditProfileModal = true },
                                         onOpenLocationPicker = { showLocationPickerModal = true },
                                         onAddFamilyMember = { showAddFamilyMemberModal = true },
@@ -758,6 +783,26 @@ fun PatientMainApp(
                                             viewModel.openSupportDeskChat()
                                             activeChatScreen = true
                                         },
+                                        onClearPreviousData = {
+                                            viewModel.clearAllPreviousDataAndAppointments()
+                                        },
+                                        onDeleteAccountPermanently = {
+                                            coroutineScope.launch {
+                                                val result = viewModel.deleteAccountFromServer {
+                                                    reauthenticateWithGoogle(context, credentialManager)
+                                                }
+                                                if (result.isSuccess) {
+                                                    appSignOut(
+                                                        context = context,
+                                                        credentialManager = credentialManager,
+                                                        scope = coroutineScope,
+                                                        onComplete = {
+                                                            onAccountDeleted(strings.accountDeletedBanner)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        },
                                         onSignOut = {
                                             appSignOut(
                                                 context = context,
@@ -770,7 +815,7 @@ fun PatientMainApp(
                                 }
                             }
 
-                            if (uiState.isLoading) {
+                            if (uiState.isLoading || uiState.isClearingData || uiState.isDeletingAccount) {
                                 Surface(
                                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                                     modifier = Modifier.fillMaxSize()
@@ -863,15 +908,15 @@ fun PatientMainApp(
     }
 
     if (showClaimModal) {
-        val defaultHospital = if (HealthcareCatalog.isBiswanathArea(uiState.selectedLocationArea)) {
-            "Pragati Hospital & Research Centre, Biswanath"
-        } else {
-            "Baptist Christian Hospital, Tezpur"
-        }
+        val liveHospitals = uiState.nearbyFacilities
+            .filter { it.facilityType == "HOSPITAL" }
+            .map { it.name }
+        val defaultHospital = liveHospitals.firstOrNull() ?: ""
         SubmitInsuranceClaimModal(
             userPolicies = uiState.userInsurancePolicies,
             preselectedPolicy = claimPreselectedPolicy,
             defaultHospital = defaultHospital,
+            availableHospitals = liveHospitals,
             onDismiss = {
                 showClaimModal = false
                 claimPreselectedPolicy = null
@@ -892,6 +937,7 @@ fun PatientMainApp(
         }
         AddInsurancePolicyModal(
             defaultMembers = defaultMembers,
+            availableInsurers = uiState.insurancePartners.map { it.name },
             onDismiss = { showAddPolicyModal = false },
             onConfirm = { newPolicy ->
                 viewModel.addUserInsurancePolicy(newPolicy)

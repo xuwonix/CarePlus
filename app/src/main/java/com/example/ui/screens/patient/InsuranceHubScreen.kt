@@ -549,8 +549,49 @@ private fun TiedUpInsurersTab(
             }
         }
 
-        items(partners, key = { it.id }) { partner ->
-            Card(
+        if (partners.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VerifiedUser,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "No insurance partners listed yet",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Partner plans synced from the backend will appear here automatically. You can still chat with an advisor anytime.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(onClick = onOpenInsuranceChat) {
+                            Icon(Icons.Default.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.chatWithAdvisor)
+                        }
+                    }
+                }
+            }
+        } else {
+            items(partners, key = { it.id }) { partner ->
+                Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = CardDefaults.outlinedCardBorder(),
@@ -708,6 +749,7 @@ private fun TiedUpInsurersTab(
         }
     }
 }
+}
 
 @Composable
 private fun InsuranceAssistanceTab(
@@ -779,7 +821,7 @@ private fun InsuranceAssistanceTab(
                         ) {
                             Text("Helpline: +91 1800-108-4455 (Ext. 2 • 8 AM – 10 PM)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             Text("Email: insurance@nidanmitra.in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            Text("Local TPA Desks: Baptist Christian Hospital (Tezpur), TMCH, Pragati Hospital & Biswanath Civil Hospital", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Local TPA Desks: Available at empanelled network hospitals across Tezpur & Biswanath Chariali", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
 

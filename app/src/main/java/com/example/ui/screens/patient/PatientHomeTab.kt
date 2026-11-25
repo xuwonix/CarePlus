@@ -272,7 +272,7 @@ fun PatientHomeTab(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text("No matches found for \"$query\"", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text(
-                                text = "Try Cardiology, Gynecology, MRI, TMCH, Biswanath, Pragati, or Endoscopy.",
+                                text = "Try searching by specialty, doctor name, lab test, or hospital.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -449,23 +449,25 @@ fun PatientHomeTab(
             }
 
             // Popular Medical Specialties
-            item {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SectionHeaderRow(
-                        title = strings.popularSpecialties,
-                        actionLabel = strings.seeAll,
-                        onAction = { onNavigateToBooking(0, "All") }
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(state.popularSpecialties) { specialty ->
-                            SpecialtyTileCard(
-                                specialty = specialty,
-                                onClick = { onNavigateToBooking(0, specialty.name) }
-                            )
+            if (state.popularSpecialties.isNotEmpty()) {
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SectionHeaderRow(
+                            title = strings.popularSpecialties,
+                            actionLabel = strings.seeAll,
+                            onAction = { onNavigateToBooking(0, "All") }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(state.popularSpecialties) { specialty ->
+                                SpecialtyTileCard(
+                                    specialty = specialty,
+                                    onClick = { onNavigateToBooking(0, specialty.name) }
+                                )
+                            }
                         }
                     }
                 }
@@ -488,11 +490,51 @@ fun PatientHomeTab(
                 }
             }
 
-            items(state.nearbyFacilities) { facility ->
-                NearbyFacilityCard(
-                    facility = facility,
-                    onAction = { onOpenFacilityDetail(facility) }
-                )
+            if (state.nearbyFacilities.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocationOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "No hospitals or clinics listed yet",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Connected to live backend directory. Facilities added in Firestore will appear here automatically.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(state.nearbyFacilities) { facility ->
+                    NearbyFacilityCard(
+                        facility = facility,
+                        onAction = { onOpenFacilityDetail(facility) }
+                    )
+                }
             }
         }
     }

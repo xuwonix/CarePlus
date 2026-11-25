@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 @Keep
@@ -42,17 +43,21 @@ data class UserInsurancePolicy(
     val cardFileType: String = ""
 )
 
+@Keep
+@IgnoreExtraProperties
 data class InsurancePartner(
-    val id: String,
-    val name: String,
-    val tagline: String,
-    val featuredPlan: String,
-    val startingAnnualPremium: Int, // INR per year, 0 for Govt schemes
-    val coverRange: String,
-    val cashlessHospitalsLabel: String,
-    val claimSettlementRatio: String,
-    val highlights: List<String>,
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val tagline: String = "",
+    val featuredPlan: String = "",
+    val startingAnnualPremium: Int = 0, // INR per year, 0 for Govt schemes
+    val coverRange: String = "",
+    val cashlessHospitalsLabel: String = "",
+    val claimSettlementRatio: String = "",
+    val highlights: List<String> = emptyList(),
+    @get:PropertyName("isGovtScheme")
+    @PropertyName("isGovtScheme")
     val isGovtScheme: Boolean = false,
-    val advisorName: String,
-    val advisorPhone: String
+    val advisorName: String = "",
+    val advisorPhone: String = ""
 )
