@@ -1,9 +1,12 @@
 package com.example
 
+import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -83,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.model.AmbulanceService
 import com.example.data.model.Appointment
 import com.example.data.model.DiagnosticBooking
 import com.example.data.model.DiagnosticCenter
@@ -112,6 +116,8 @@ import com.example.ui.screens.patient.BuyInsuranceInquiryModal
 import com.example.ui.screens.patient.DoctorProfileScreen
 import com.example.ui.screens.patient.EditPatientProfileModal
 import com.example.ui.screens.patient.FacilityDetailScreen
+import com.example.ui.screens.patient.GlobalSearchResultsPanel
+import com.example.ui.screens.patient.GlobalTopSearchBar
 import com.example.ui.screens.patient.HelpSupportScreen
 import com.example.ui.screens.patient.InsuranceHubScreen
 import com.example.ui.screens.patient.LocationPickerModal
@@ -138,6 +144,8 @@ import com.example.ui.i18n.stringsForLanguage
 import com.example.ui.viewmodel.CarePulseViewModel
 import com.example.ui.viewmodel.GeminiBookingViewModel
 import com.example.ui.viewmodel.MainNavTab
+import com.example.util.DetectedLocation
+import com.example.util.DeviceLocationHelper
 import com.example.util.MapsNavigationHelper
 import com.example.util.configureAppCheck
 import com.google.firebase.Firebase
@@ -165,11 +173,47 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CarePulseRootApp() {
     val context = LocalContext.current
+    val rootScope = rememberCoroutineScope()
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var selectedLanguage by remember { mutableStateOf(LanguagePreferences.load(context)) }
     var darkModeOverride by remember { mutableStateOf(ThemePreferences.loadOverride(context)) }
     var authBannerMessage by remember { mutableStateOf<String?>(null) }
+    var autoDetectedLocation by remember { mutableStateOf<DetectedLocation?>(null) }
+    var hasRequestedLocationOnLaunch by remember { mutableStateOf(false) }
     val isDarkMode = darkModeOverride ?: false
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            rootScope.launch {
+                val detected = DeviceLocationHelper.detectCurrentLocation(context)
+                if (detected != null) {
+                    autoDetectedLocation = detected
+                }
+            }
+        }
+    }
+
+    // Auto-detect device location as soon as the app launches; request location permission if needed
+    LaunchedEffect(Unit) {
+        if (DeviceLocationHelper.hasLocationPermission(context)) {
+            val detected = DeviceLocationHelper.detectCurrentLocation(context)
+            if (detected != null) {
+                autoDetectedLocation = detected
+            }
+        } else if (!hasRequestedLocationOnLaunch) {
+            hasRequestedLocationOnLaunch = true
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
     val onSelectLanguage: (AppLanguage) -> Unit = { lang ->
         selectedLanguage = lang
@@ -217,6 +261,7 @@ fun CarePulseRootApp() {
                     PatientMainApp(
                         viewModel = viewModel,
                         geminiBookingViewModel = geminiBookingViewModel,
+                        autoDetectedLocation = autoDetectedLocation,
                         selectedLanguage = selectedLanguage,
                         onSelectLanguage = onSelectLanguage,
                         isDarkMode = isDarkMode,
@@ -240,6 +285,7 @@ fun CarePulseRootApp() {
 fun PatientMainApp(
     viewModel: CarePulseViewModel,
     geminiBookingViewModel: GeminiBookingViewModel,
+    autoDetectedLocation: DetectedLocation?,
     selectedLanguage: AppLanguage,
     onSelectLanguage: (AppLanguage) -> Unit,
     isDarkMode: Boolean,
@@ -267,6 +313,7 @@ fun PatientMainApp(
 
     // Modals
     var showAmbulanceModal by remember { mutableStateOf(false) }
+    var preselectedAmbulance by remember { mutableStateOf<AmbulanceService?>(null) }
     var bookingSpecialist by remember { mutableStateOf<Specialist?>(null) }
     var bookingDiagnostic by remember { mutableStateOf<Pair<DiagnosticCenter, DiagnosticTest>?>(null) }
     var bookingHomeCare by remember { mutableStateOf<HomeCareService?>(null) }
@@ -298,6 +345,12 @@ fun PatientMainApp(
         }
     }
 
+    LaunchedEffect(autoDetectedLocation) {
+        autoDetectedLocation?.let { detected ->
+            viewModel.applyAutoDetectedLocation(detected)
+        }
+    }
+
     LaunchedEffect(uiState.feedbackMessage) {
         uiState.feedbackMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
@@ -309,13 +362,15 @@ fun PatientMainApp(
         uiState.specialists,
         uiState.diagnosticCenters,
         uiState.homeCareServices,
-        uiState.nearbyFacilities
+        uiState.nearbyFacilities,
+        uiState.ambulances
     ) {
         geminiBookingViewModel.syncBackendCatalog(
             liveSpecialists = uiState.specialists,
             liveDiagnosticCenters = uiState.diagnosticCenters,
             liveHomeCareServices = uiState.homeCareServices,
-            liveFacilities = uiState.nearbyFacilities
+            liveFacilities = uiState.nearbyFacilities,
+            liveAmbulances = uiState.ambulances
         )
     }
 
@@ -382,7 +437,7 @@ fun PatientMainApp(
         }
 
         activeDoctorProfile != null -> {
-            val doc = activeDoctorProfile!!
+            val doc = uiState.specialists.firstOrNull { it.id == activeDoctorProfile!!.id } ?: activeDoctorProfile!!
             DoctorProfileScreen(
                 specialist = doc,
                 isBooked = uiState.hasBookedDoctor(doc.id),
@@ -398,9 +453,14 @@ fun PatientMainApp(
         }
 
         activeFacilityDetail != null -> {
-            val facility = activeFacilityDetail!!
-            val affiliatedDoctors = uiState.specialists.filter { it.hospitalId == facility.id }
-            val center = uiState.diagnosticCenters.firstOrNull { it.id == facility.id }
+            val facility = uiState.nearbyFacilities.firstOrNull { it.id == activeFacilityDetail!!.id } ?: activeFacilityDetail!!
+            val affiliatedDoctors = uiState.specialists.filter {
+                it.hospitalId == facility.id ||
+                    (it.clinicHospital.isNotBlank() && it.clinicHospital.equals(facility.name, ignoreCase = true))
+            }
+            val center = uiState.diagnosticCenters.firstOrNull {
+                it.id == facility.id || it.name.trim().equals(facility.name.trim(), ignoreCase = true)
+            }
             FacilityDetailScreen(
                 facility = facility,
                 affiliatedDoctors = affiliatedDoctors,
@@ -409,9 +469,12 @@ fun PatientMainApp(
                 onBookDoctor = { bookingSpecialist = it },
                 onOpenDoctorProfile = { activeDoctorProfile = it },
                 onBookTest = { c, t -> bookingDiagnostic = Pair(c, t) },
-                onRequestEmergencySos = { showAmbulanceModal = true },
+                onRequestEmergencySos = {
+                    preselectedAmbulance = null
+                    showAmbulanceModal = true
+                },
                 onSubmitReview = { rating, comment ->
-                    val targetType = if (facility.facilityType == "HOSPITAL") "HOSPITAL" else "LAB"
+                    val targetType = if (facility.facilityType.equals("HOSPITAL", ignoreCase = true)) "HOSPITAL" else "LAB"
                     viewModel.submitReview(facility.id, facility.name, targetType, rating, comment)
                 },
                 onBack = { activeFacilityDetail = null }
@@ -494,7 +557,8 @@ fun PatientMainApp(
 
                 Scaffold(
                     topBar = {
-                        TopAppBar(
+                        Column {
+                            TopAppBar(
                             title = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
@@ -519,7 +583,7 @@ fun PatientMainApp(
                                         )
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                text = uiState.selectedLocationArea,
+                                                text = uiState.selectedLocationArea.ifBlank { "Set Location" },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.secondary,
                                                 maxLines = 1,
@@ -603,16 +667,26 @@ fun PatientMainApp(
                                     )
                                 }
                             },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.surface
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                )
                             )
-                        )
+                            GlobalTopSearchBar(
+                                query = uiState.searchQuery,
+                                onQueryChange = { viewModel.updateSearchQuery(it) }
+                            )
+                        }
                     },
                     bottomBar = {
                         if (!useNavigationRail) {
                             PatientBottomNavigationBar(
                                 selectedTab = uiState.selectedTab,
-                                onSelectTab = { viewModel.selectMainTab(it) }
+                                onSelectTab = { tab ->
+                                    if (uiState.searchQuery.isNotBlank()) {
+                                        viewModel.updateSearchQuery("")
+                                    }
+                                    viewModel.selectMainTab(tab)
+                                }
                             )
                         }
                     },
@@ -648,7 +722,12 @@ fun PatientMainApp(
                         if (useNavigationRail) {
                             PatientNavigationRail(
                                 selectedTab = uiState.selectedTab,
-                                onSelectTab = { viewModel.selectMainTab(it) }
+                                onSelectTab = { tab ->
+                                    if (uiState.searchQuery.isNotBlank()) {
+                                        viewModel.updateSearchQuery("")
+                                    }
+                                    viewModel.selectMainTab(tab)
+                                }
                             )
                         }
 
@@ -657,41 +736,49 @@ fun PatientMainApp(
                                 .weight(1f)
                                 .fillMaxHeight()
                         ) {
-                            when (uiState.selectedTab) {
-                                MainNavTab.HOME -> {
-                                    PatientHomeTab(
-                                        state = uiState,
-                                        onSearchQueryChange = { viewModel.updateSearchQuery(it) },
-                                        onNavigateTab = { viewModel.selectMainTab(it) },
-                                        onNavigateToBooking = { subTab, specialty ->
-                                            viewModel.navigateToBooking(subTab, specialty)
-                                        },
-                                        onOpenDoctorProfile = { activeDoctorProfile = it },
-                                        onOpenFacilityDetail = { activeFacilityDetail = it },
-                                        onOpenLocationPicker = { showLocationPickerModal = true },
-                                        onBookSpecialist = { bookingSpecialist = it },
-                                        onBookDiagnostic = { center, test ->
-                                            bookingDiagnostic = Pair(center, test)
-                                        },
-                                        onOpenChatWithDoctor = { doctorName, doctorId ->
-                                            openDoctorChatIfBooked(doctorName, doctorId)
-                                        },
-                                        onLockedChatAttempt = { specialist ->
-                                            lockedChatDoctor = specialist
-                                        },
-                                        onSelectProcedure = { activeProcedureScreen = it },
-                                        onOpenInsuranceHub = {
-                                            insuranceHubInitialTab = 0
-                                            showInsuranceHubScreen = true
-                                        },
-                                        onQuickEmergencySos = {
-                                            viewModel.selectMainTab(MainNavTab.EMERGENCY)
-                                        },
-                                        onOpenAiBookingHelper = {
-                                            showGeminiBookingChat = true
-                                        }
-                                    )
-                                }
+                            if (uiState.searchQuery.isNotBlank()) {
+                                GlobalSearchResultsPanel(
+                                    state = uiState,
+                                    onQueryChange = { viewModel.updateSearchQuery(it) },
+                                    onClearSearch = { viewModel.updateSearchQuery("") },
+                                    onOpenDoctorProfile = { activeDoctorProfile = it },
+                                    onBookDoctor = { bookingSpecialist = it },
+                                    onOpenChatWithDoctor = { doctorName, doctorId ->
+                                        openDoctorChatIfBooked(doctorName, doctorId)
+                                    },
+                                    onLockedChatAttempt = { specialist ->
+                                        lockedChatDoctor = specialist
+                                    },
+                                    onOpenFacilityDetail = { activeFacilityDetail = it },
+                                    onBookTest = { center, test ->
+                                        bookingDiagnostic = Pair(center, test)
+                                    },
+                                    onSelectProcedure = { activeProcedureScreen = it },
+                                    onNavigateTab = { viewModel.selectMainTab(it) }
+                                )
+                            } else {
+                                when (uiState.selectedTab) {
+                                    MainNavTab.HOME -> {
+                                        PatientHomeTab(
+                                            state = uiState,
+                                            onNavigateTab = { viewModel.selectMainTab(it) },
+                                            onNavigateToBooking = { subTab, specialty ->
+                                                viewModel.navigateToBooking(subTab, specialty)
+                                            },
+                                            onOpenFacilityDetail = { activeFacilityDetail = it },
+                                            onOpenLocationPicker = { showLocationPickerModal = true },
+                                            onOpenChatWithDoctor = { doctorName, doctorId ->
+                                                openDoctorChatIfBooked(doctorName, doctorId)
+                                            },
+                                            onOpenInsuranceHub = {
+                                                insuranceHubInitialTab = 0
+                                                showInsuranceHubScreen = true
+                                            },
+                                            onQuickEmergencySos = {
+                                                viewModel.selectMainTab(MainNavTab.EMERGENCY)
+                                            }
+                                        )
+                                    }
 
                                 MainNavTab.BOOKING -> {
                                     PatientBookingTab(
@@ -721,9 +808,6 @@ fun PatientMainApp(
                                         },
                                         onLockedChatAttempt = { specialist ->
                                             lockedChatDoctor = specialist
-                                        },
-                                        onOpenAiBookingHelper = {
-                                            showGeminiBookingChat = true
                                         }
                                     )
                                 }
@@ -735,8 +819,18 @@ fun PatientMainApp(
                                     PatientEmergencyTab(
                                         activeAmbulance = activeAmbulance,
                                         allRequests = uiState.patientAmbulanceRequests,
-                                        emergencyHospitals = uiState.nearbyFacilities.filter { it.hasEmergencyUnit },
-                                        onTriggerSOS = { showAmbulanceModal = true },
+                                        ambulances = uiState.ambulances,
+                                        emergencyHospitals = uiState.nearbyFacilities.filter {
+                                            it.hasEmergencyUnit || (it.facilityType.equals("HOSPITAL", ignoreCase = true) && it.isOpen24x7)
+                                        },
+                                        onTriggerSOS = {
+                                            preselectedAmbulance = null
+                                            showAmbulanceModal = true
+                                        },
+                                        onDispatchAmbulance = { unit ->
+                                            preselectedAmbulance = unit
+                                            showAmbulanceModal = true
+                                        },
                                         onResolveAmbulance = { id ->
                                             viewModel.updateAmbulanceStatus(id, "COMPLETED")
                                         }
@@ -761,6 +855,11 @@ fun PatientMainApp(
                                         userPolicies = uiState.userInsurancePolicies,
                                         tiedUpInsurerCount = uiState.insurancePartners.size,
                                         claims = uiState.patientInsuranceClaims,
+                                        syncDiagnostics = uiState.backendSyncDiagnostics,
+                                        syncedFacilitiesCount = uiState.nearbyFacilities.size,
+                                        syncedDoctorsCount = uiState.specialists.size,
+                                        syncedLabTestsCount = uiState.diagnosticCenters.sumOf { it.testsOffered.size },
+                                        syncedAmbulancesCount = uiState.ambulances.size,
                                         isDarkMode = isDarkMode,
                                         onToggleDarkMode = onToggleDarkMode,
                                         isClearingData = uiState.isClearingData,
@@ -814,6 +913,7 @@ fun PatientMainApp(
                                     )
                                 }
                             }
+                            }
 
                             if (uiState.isLoading || uiState.isClearingData || uiState.isDeletingAccount) {
                                 Surface(
@@ -837,10 +937,16 @@ fun PatientMainApp(
         AmbulanceDispatchModal(
             defaultAddress = uiState.userProfile?.savedAddress?.ifBlank { uiState.selectedLocationArea } ?: uiState.selectedLocationArea,
             defaultPhone = uiState.userProfile?.phone ?: "",
-            onDismiss = { showAmbulanceModal = false },
-            onConfirm = { pickup, emergencyType, ambulanceType, phone ->
-                viewModel.requestAmbulance(pickup, emergencyType, ambulanceType, phone)
+            availableAmbulances = uiState.ambulances,
+            preselectedAmbulance = preselectedAmbulance,
+            onDismiss = {
                 showAmbulanceModal = false
+                preselectedAmbulance = null
+            },
+            onConfirm = { pickup, emergencyType, ambulanceType, phone, selectedUnit ->
+                viewModel.requestAmbulance(pickup, emergencyType, ambulanceType, phone, selectedUnit)
+                showAmbulanceModal = false
+                preselectedAmbulance = null
             }
         )
     }

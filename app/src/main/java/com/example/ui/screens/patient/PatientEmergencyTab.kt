@@ -1,5 +1,7 @@
 package com.example.ui.screens.patient
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,8 +28,10 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -57,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AmbulanceRequest
+import com.example.data.model.AmbulanceService
 import com.example.data.model.NearbyFacility
 import com.example.ui.i18n.LocalAppStrings
 import com.example.util.MapsNavigationHelper
@@ -65,8 +70,10 @@ import com.example.util.MapsNavigationHelper
 fun PatientEmergencyTab(
     activeAmbulance: AmbulanceRequest?,
     allRequests: List<AmbulanceRequest>,
+    ambulances: List<AmbulanceService>,
     emergencyHospitals: List<NearbyFacility>,
     onTriggerSOS: () -> Unit,
+    onDispatchAmbulance: (AmbulanceService) -> Unit,
     onResolveAmbulance: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -154,7 +161,76 @@ fun PatientEmergencyTab(
             }
         }
 
-        // 2. Ambulance Guide (Plain-English explanation for normal users)
+        // 2. Live Available Ambulances Nearby (Cloud Firestore)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = strings.availableAmbulancesTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = strings.availableAmbulancesSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (ambulances.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("empty_ambulances_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocalShipping,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = strings.noAmbulancesListed,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Connected to live backend directory. Ambulances added in Firestore will appear here automatically. You can still use SOS dispatch above.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        } else {
+            items(ambulances, key = { "amb_${it.id}" }) { unit ->
+                LiveAmbulanceUnitCard(
+                    ambulance = unit,
+                    callLabel = strings.callAmbulanceCta,
+                    dispatchLabel = strings.dispatchUnitCta,
+                    onCall = {
+                        val dialNumber = unit.driverPhone.ifBlank { "108" }
+                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialNumber"))
+                        runCatching { context.startActivity(dialIntent) }
+                    },
+                    onDispatch = { onDispatchAmbulance(unit) }
+                )
+            }
+        }
+
+        // 3. Ambulance Guide (Plain-English explanation for normal users)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -177,7 +253,7 @@ fun PatientEmergencyTab(
             }
         }
 
-        // 3. Nearby 24/7 Emergency Hospitals
+        // 4. Nearby 24/7 Emergency Hospitals
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -265,9 +341,19 @@ fun PatientEmergencyTab(
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(hospital.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text("${hospital.distanceKm} km • ${hospital.address}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val locationLine = listOfNotNull(
+                                    if (hospital.distanceKm > 0.0) "${hospital.distanceKm} km" else null,
+                                    hospital.address.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+                                if (locationLine.isNotBlank()) {
+                                    Text(locationLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                val erLine = listOfNotNull(
+                                    if (hospital.waitTimeMinutes > 0) "ER Wait: ~${hospital.waitTimeMinutes} min" else "24/7 Emergency Care",
+                                    hospital.phone.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
                                 Text(
-                                    text = "ER Wait: ~${hospital.waitTimeMinutes} min • ${hospital.phone}",
+                                    text = erLine,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
                                     fontWeight = FontWeight.SemiBold
@@ -387,6 +473,175 @@ fun PatientEmergencyTab(
                         }
                         SuggestionChip(onClick = {}, label = { Text(req.status) })
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveAmbulanceUnitCard(
+    ambulance: AmbulanceService,
+    callLabel: String,
+    dispatchLabel: String,
+    onCall: () -> Unit,
+    onDispatch: () -> Unit
+) {
+    val typeLabel = when (ambulance.serviceType) {
+        "ADVANCED_CARDIAC" -> "ICU / Cardiac (ACLS)"
+        "PATIENT_TRANSPORT" -> "Patient Transport"
+        else -> "Basic Medical (BLS)"
+    }
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = CardDefaults.outlinedCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("live_ambulance_card_${ambulance.id}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocalShipping,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = ambulance.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (ambulance.available) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        ) {
+                            Text(
+                                text = if (ambulance.available) "Available" else "Busy",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (ambulance.available) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    val subtitleParts = listOfNotNull(
+                        typeLabel,
+                        ambulance.vehicleNumber.takeIf { it.isNotBlank() },
+                        ambulance.chargeLabel.takeIf { it.isNotBlank() }
+                    )
+                    Text(
+                        text = subtitleParts.joinToString(" • "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            val metaParts = listOfNotNull(
+                if (ambulance.distanceKm > 0.0) "${ambulance.distanceKm} km away" else null,
+                if (ambulance.estimatedResponseMinutes > 0) "ETA ~${ambulance.estimatedResponseMinutes} min" else null,
+                ambulance.baseLocation.takeIf { it.isNotBlank() } ?: ambulance.hospitalName.takeIf { it.isNotBlank() }
+            )
+            if (metaParts.isNotEmpty()) {
+                Text(
+                    text = metaParts.joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (ambulance.equipmentSummary.isNotBlank()) {
+                Text(
+                    text = ambulance.equipmentSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            if (ambulance.driverName.isNotBlank() || ambulance.driverPhone.isNotBlank()) {
+                val responderLine = listOfNotNull(
+                    ambulance.driverName.takeIf { it.isNotBlank() },
+                    ambulance.driverPhone.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                Text(
+                    text = "Responder: $responderLine",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onCall,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("call_ambulance_${ambulance.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Phone,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(callLabel, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = onDispatch,
+                    enabled = ambulance.available,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .testTag("dispatch_ambulance_${ambulance.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Emergency,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(dispatchLabel, fontWeight = FontWeight.Bold)
                 }
             }
         }

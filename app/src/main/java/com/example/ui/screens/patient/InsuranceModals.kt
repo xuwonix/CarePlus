@@ -474,7 +474,7 @@ fun BuyInsuranceInquiryModal(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "$planTitle • Served in $defaultLocation",
+                    text = if (defaultLocation.isNotBlank()) "$planTitle • $defaultLocation" else planTitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -524,7 +524,7 @@ fun BuyInsuranceInquiryModal(
                     value = phone,
                     onValueChange = { phone = it },
                     label = { Text("Callback Phone Number *") },
-                    placeholder = { Text("+91 98640 ...") },
+                    placeholder = { Text("Enter callback phone number") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     modifier = Modifier
@@ -537,7 +537,7 @@ fun BuyInsuranceInquiryModal(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text("Age / Existing Conditions / Questions (optional)") },
-                    placeholder = { Text("e.g. Eldest member age 42, want cashless in Tezpur & Biswanath") },
+                    placeholder = { Text("Share family ages, preferred coverage, or questions") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(82.dp),

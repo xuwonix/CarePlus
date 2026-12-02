@@ -244,7 +244,7 @@ fun HelpSupportScreen(
                             value = subject,
                             onValueChange = { subject = it },
                             label = { Text("Subject") },
-                            placeholder = { Text("e.g. Need invoice copy for MRI scan") },
+                            placeholder = { Text("Enter a short summary of your request") },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("support_subject_input"),

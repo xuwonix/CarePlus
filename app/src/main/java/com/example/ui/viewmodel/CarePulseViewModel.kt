@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.example.data.model.AmbulanceRequest
+import com.example.data.model.AmbulanceService
 import com.example.data.model.AppNotification
 import com.example.data.model.Appointment
 import com.example.data.model.ChatMessage
@@ -28,9 +29,11 @@ import com.example.data.model.Specialist
 import com.example.data.model.SupportTicket
 import com.example.data.model.UserInsurancePolicy
 import com.example.data.model.UserProfile
+import com.example.data.repository.BackendSyncDiagnostics
 import com.example.data.repository.HealthcareCatalog
 import com.example.data.repository.HealthcareRepository
 import com.example.ui.screens.patient.RecordAttachmentHelper
+import com.example.util.DetectedLocation
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -58,7 +61,7 @@ data class HealthcareUiState(
     val bookingSubTab: Int = 0, // 0 = Doctors, 1 = Lab Tests, 2 = Home Care, 3 = My Bookings
     val selectedSpecialtyFilter: String = "All",
     val searchQuery: String = "",
-    val selectedLocationArea: String = "Mission Chariali, Tezpur",
+    val selectedLocationArea: String = "",
     val userProfile: UserProfile? = null,
     val familyMembers: List<FamilyMember> = emptyList(),
     val patientAppointments: List<Appointment> = emptyList(),
@@ -75,15 +78,17 @@ data class HealthcareUiState(
     val activeConsultationId: String = HealthcareRepository.SUPPORT_DESK_CONSULTATION_ID,
     val activeRecipientName: String = HealthcareRepository.SUPPORT_DESK_RECIPIENT_NAME,
     val activeRecipientId: String = HealthcareRepository.SUPPORT_DESK_RECIPIENT_ID,
-    val activeRecipientSpecialty: String = "24/7 Tezpur & Biswanath Care Desk",
+    val activeRecipientSpecialty: String = "24/7 Care Support Desk",
     val specialists: List<Specialist> = emptyList(),
     val diagnosticCenters: List<DiagnosticCenter> = emptyList(),
     val nearbyFacilities: List<NearbyFacility> = emptyList(),
+    val ambulances: List<AmbulanceService> = emptyList(),
     val popularSpecialties: List<MedicalSpecialtyItem> = emptyList(),
     val homeCareServices: List<HomeCareService> = emptyList(),
     val insurancePartners: List<InsurancePartner> = emptyList(),
     val procedureGuides: List<ProcedureGuide> = emptyList(),
     val completedChecklistSteps: Set<String> = emptySet(),
+    val backendSyncDiagnostics: BackendSyncDiagnostics = BackendSyncDiagnostics(),
     val isLoading: Boolean = false,
     val isClearingData: Boolean = false,
     val isDeletingAccount: Boolean = false,
@@ -115,10 +120,55 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = HealthcareRepository(application)
     private var chatJob: Job? = null
     private var rawFacilities: List<NearbyFacility> = emptyList()
+    private var rawDiagnosticCenters: List<DiagnosticCenter> = emptyList()
+    private var rawAmbulances: List<AmbulanceService> = emptyList()
     private var backendSpecialties: List<MedicalSpecialtyItem> = emptyList()
+    private var detectedUserLat: Double? = null
+    private var detectedUserLng: Double? = null
 
     private val _uiState = MutableStateFlow(HealthcareUiState())
     val uiState: StateFlow<HealthcareUiState> = _uiState.asStateFlow()
+
+    private fun buildMergedNearbyFacilities(
+        facilities: List<NearbyFacility>,
+        centers: List<DiagnosticCenter>
+    ): List<NearbyFacility> {
+        val existingIds = facilities.map { it.id }.toSet()
+        val existingNames = facilities.map { it.name.trim().lowercase() }.toSet()
+        val projectedCenters = centers.filter { center ->
+            center.id !in existingIds && center.name.trim().lowercase() !in existingNames
+        }.map { center ->
+            NearbyFacility(
+                id = center.id,
+                name = center.name,
+                facilityType = "DIAGNOSTIC_CENTER",
+                address = center.address,
+                distanceKm = center.distanceKm,
+                rating = center.rating,
+                isOpen24x7 = center.operatingHours.contains("24", ignoreCase = true),
+                hasEmergencyUnit = false,
+                providesHomeCollection = center.providesHomeCollection,
+                departments = center.testsOffered.map { it.name }.take(4),
+                accreditation = center.accreditation,
+                latitude = center.latitude,
+                longitude = center.longitude
+            )
+        }
+        return facilities + projectedCenters
+    }
+
+    private fun sortedNearbyFacilitiesFor(area: String): List<NearbyFacility> {
+        val merged = buildMergedNearbyFacilities(rawFacilities, rawDiagnosticCenters)
+        return HealthcareCatalog.sortFacilitiesForArea(merged, area, detectedUserLat, detectedUserLng)
+    }
+
+    private fun sortedDiagnosticCentersFor(area: String): List<DiagnosticCenter> {
+        return HealthcareCatalog.sortDiagnosticCentersForArea(rawDiagnosticCenters, area, detectedUserLat, detectedUserLng)
+    }
+
+    private fun sortedAmbulancesFor(area: String): List<AmbulanceService> {
+        return HealthcareCatalog.sortAmbulancesForArea(rawAmbulances, area, detectedUserLat, detectedUserLng)
+    }
 
     private fun deriveSpecialtiesFromDoctors(doctors: List<Specialist>): List<MedicalSpecialtyItem> {
         return doctors
@@ -167,13 +217,13 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
             displayName = profileCachePrefs.getString("${uid}_displayName", displayName).orEmpty().ifBlank { displayName },
             phone = profileCachePrefs.getString("${uid}_phone", "").orEmpty(),
             age = profileCachePrefs.getString("${uid}_age", "").orEmpty(),
-            gender = profileCachePrefs.getString("${uid}_gender", "Prefer not to say").orEmpty(),
+            gender = profileCachePrefs.getString("${uid}_gender", "").orEmpty(),
             bloodGroup = profileCachePrefs.getString("${uid}_bloodGroup", "").orEmpty(),
             allergies = profileCachePrefs.getString("${uid}_allergies", "").orEmpty(),
             chronicConditions = profileCachePrefs.getString("${uid}_chronicConditions", "").orEmpty(),
             emergencyContactName = profileCachePrefs.getString("${uid}_emergencyContactName", "").orEmpty(),
             emergencyContactPhone = profileCachePrefs.getString("${uid}_emergencyContactPhone", "").orEmpty(),
-            locationArea = profileCachePrefs.getString("${uid}_locationArea", "Mission Chariali, Tezpur").orEmpty(),
+            locationArea = profileCachePrefs.getString("${uid}_locationArea", "").orEmpty(),
             savedAddress = profileCachePrefs.getString("${uid}_savedAddress", "").orEmpty(),
             onboardingCompleted = profileCachePrefs.getBoolean("${uid}_onboardingCompleted", false)
         )
@@ -196,7 +246,7 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
             FirebaseFirestoreException.Code.PERMISSION_DENIED ->
                 "Firestore rules blocked cloud sync. Saved on device—publish firestore.rules in Firebase Console."
             FirebaseFirestoreException.Code.NOT_FOUND ->
-                "Firestore database not found in Firebase project. Saved on device—create the (default) Firestore database in Firebase Console."
+                "Firestore database not found in Firebase project. Saved on device."
             else ->
                 "Cloud sync unavailable right now. Changes saved on this device."
         }
@@ -228,14 +278,27 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
                     onboardingCompleted = false
                 )
             }
-            val area = profile.locationArea.ifBlank { "Mission Chariali, Tezpur" }
+            val area = if (detectedUserLat != null && detectedUserLng != null && _uiState.value.selectedLocationArea.isNotBlank()) {
+                _uiState.value.selectedLocationArea
+            } else {
+                profile.locationArea
+            }
             _uiState.update {
                 it.copy(
                     userProfile = profile,
                     selectedLocationArea = area,
-                    nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(rawFacilities, area),
+                    nearbyFacilities = sortedNearbyFacilitiesFor(area),
+                    diagnosticCenters = sortedDiagnosticCentersFor(area),
+                    ambulances = sortedAmbulancesFor(area),
+                    backendSyncDiagnostics = repository.syncDiagnostics.value,
                     isLoading = false
                 )
+            }
+
+            launch {
+                repository.syncDiagnostics.collect { diagnostics ->
+                    _uiState.update { it.copy(backendSyncDiagnostics = diagnostics) }
+                }
             }
 
             // Live Backend Directory & Catalog Streams (Cloud Firestore)
@@ -260,10 +323,7 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
                     rawFacilities = liveFacilities
                     _uiState.update { state ->
                         state.copy(
-                            nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(
-                                liveFacilities,
-                                state.selectedLocationArea
-                            )
+                            nearbyFacilities = sortedNearbyFacilitiesFor(state.selectedLocationArea)
                         )
                     }
                 }
@@ -271,7 +331,24 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
 
             launch {
                 repository.observeDiagnosticCenters().collect { liveCenters ->
-                    _uiState.update { it.copy(diagnosticCenters = liveCenters) }
+                    rawDiagnosticCenters = liveCenters
+                    _uiState.update { state ->
+                        state.copy(
+                            diagnosticCenters = sortedDiagnosticCentersFor(state.selectedLocationArea),
+                            nearbyFacilities = sortedNearbyFacilitiesFor(state.selectedLocationArea)
+                        )
+                    }
+                }
+            }
+
+            launch {
+                repository.observeAmbulances().collect { liveAmbulances ->
+                    rawAmbulances = liveAmbulances
+                    _uiState.update { state ->
+                        state.copy(
+                            ambulances = sortedAmbulancesFor(state.selectedLocationArea)
+                        )
+                    }
                 }
             }
 
@@ -312,12 +389,18 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.observeUserProfile().collect { updatedProfile ->
                     if (updatedProfile != null) {
                         cacheProfileLocally(updatedProfile)
-                        val updatedArea = updatedProfile.locationArea.ifBlank { "Mission Chariali, Tezpur" }
+                        val updatedArea = if (detectedUserLat != null && detectedUserLng != null) {
+                            _uiState.value.selectedLocationArea.ifBlank { updatedProfile.locationArea }
+                        } else {
+                            updatedProfile.locationArea
+                        }
                         _uiState.update {
                             it.copy(
                                 userProfile = updatedProfile,
                                 selectedLocationArea = updatedArea,
-                                nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(rawFacilities, updatedArea)
+                                nearbyFacilities = sortedNearbyFacilitiesFor(updatedArea),
+                                diagnosticCenters = sortedDiagnosticCentersFor(updatedArea),
+                                ambulances = sortedAmbulancesFor(updatedArea)
                             )
                         }
                     }
@@ -427,13 +510,15 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
             email = profile.email.ifBlank { currentUser?.email ?: "" },
             onboardingCompleted = true
         )
-        val area = updatedLocal.locationArea.ifBlank { "Mission Chariali, Tezpur" }
+        val area = updatedLocal.locationArea
         cacheProfileLocally(updatedLocal)
         _uiState.update {
             it.copy(
                 userProfile = updatedLocal,
                 selectedLocationArea = area,
-                nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(rawFacilities, area)
+                nearbyFacilities = sortedNearbyFacilitiesFor(area),
+                diagnosticCenters = sortedDiagnosticCentersFor(area),
+                ambulances = sortedAmbulancesFor(area)
             )
         }
         viewModelScope.launch {
@@ -471,7 +556,43 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun applyAutoDetectedLocation(detected: DetectedLocation) {
+        detectedUserLat = detected.latitude
+        detectedUserLng = detected.longitude
+        val currentProfile = _uiState.value.userProfile
+        val resolvedAddress = currentProfile?.savedAddress?.takeIf { it.isNotBlank() } ?: detected.fullAddress
+        val updatedProfile = currentProfile?.copy(
+            locationArea = detected.displayArea,
+            savedAddress = resolvedAddress
+        )
+        if (updatedProfile != null) {
+            cacheProfileLocally(updatedProfile)
+        }
+        _uiState.update {
+            it.copy(
+                userProfile = updatedProfile ?: it.userProfile,
+                selectedLocationArea = detected.displayArea,
+                nearbyFacilities = sortedNearbyFacilitiesFor(detected.displayArea),
+                diagnosticCenters = sortedDiagnosticCentersFor(detected.displayArea),
+                ambulances = sortedAmbulancesFor(detected.displayArea)
+            )
+        }
+        if (repository.getCurrentUser() != null) {
+            viewModelScope.launch {
+                try {
+                    repository.updateLocation(detected.displayArea, resolvedAddress)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("CarePulseVM", "Auto-detected location cloud sync skipped: ${e.message}")
+                }
+            }
+        }
+    }
+
     fun updateLocation(area: String, address: String) {
+        detectedUserLat = null
+        detectedUserLng = null
         val updatedProfile = _uiState.value.userProfile?.copy(
             locationArea = area,
             savedAddress = address
@@ -483,7 +604,9 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
             it.copy(
                 userProfile = updatedProfile ?: it.userProfile,
                 selectedLocationArea = area,
-                nearbyFacilities = HealthcareCatalog.sortFacilitiesForArea(rawFacilities, area)
+                nearbyFacilities = sortedNearbyFacilitiesFor(area),
+                diagnosticCenters = sortedDiagnosticCentersFor(area),
+                ambulances = sortedAmbulancesFor(area)
             )
         }
         viewModelScope.launch {
@@ -581,21 +704,28 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
         pickupAddress: String,
         emergencyType: String,
         ambulanceType: String,
-        patientPhone: String
+        patientPhone: String,
+        selectedAmbulance: AmbulanceService? = null
     ) {
         viewModelScope.launch {
             try {
                 _uiState.update { it.copy(isLoading = true) }
-                val nearestHospital = _uiState.value.nearbyFacilities
-                    .firstOrNull { it.hasEmergencyUnit }?.name
-                    ?: _uiState.value.nearbyFacilities.firstOrNull { it.facilityType == "HOSPITAL" }?.name
+                val matchedAmbulance = selectedAmbulance
+                    ?: _uiState.value.ambulances.firstOrNull {
+                        it.available && it.serviceType.equals(ambulanceType, ignoreCase = true)
+                    }
+                    ?: _uiState.value.ambulances.firstOrNull { it.available }
+                val nearestHospital = matchedAmbulance?.hospitalName?.takeIf { it.isNotBlank() }
+                    ?: _uiState.value.nearbyFacilities.firstOrNull { it.hasEmergencyUnit || it.isOpen24x7 }?.name
+                    ?: _uiState.value.nearbyFacilities.firstOrNull { it.facilityType.equals("HOSPITAL", ignoreCase = true) }?.name
                     ?: ""
                 repository.requestAmbulance(
                     pickupAddress = pickupAddress,
                     emergencyType = emergencyType,
                     ambulanceType = ambulanceType,
                     patientPhone = patientPhone,
-                    nearestHospital = nearestHospital
+                    nearestHospital = nearestHospital,
+                    selectedAmbulance = matchedAmbulance
                 )
                 _uiState.update {
                     it.copy(
@@ -932,7 +1062,7 @@ class CarePulseViewModel(application: Application) : AndroidViewModel(applicatio
             consultationId = HealthcareRepository.SUPPORT_DESK_CONSULTATION_ID,
             recipientName = HealthcareRepository.SUPPORT_DESK_RECIPIENT_NAME,
             recipientId = HealthcareRepository.SUPPORT_DESK_RECIPIENT_ID,
-            recipientSpecialty = "24/7 Tezpur & Biswanath Care Desk"
+            recipientSpecialty = "24/7 Care Support Desk"
         )
     }
 

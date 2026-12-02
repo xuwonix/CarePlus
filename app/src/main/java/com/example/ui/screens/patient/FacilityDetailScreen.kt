@@ -84,7 +84,7 @@ fun FacilityDetailScreen(
 
     val context = LocalContext.current
     val strings = LocalAppStrings.current
-    val isHospital = facility.facilityType == "HOSPITAL"
+    val isHospital = facility.facilityType.equals("HOSPITAL", ignoreCase = true)
     var showReviewDialog by remember { mutableStateOf(false) }
     val facilityReviews = remember(reviews, facility.id) {
         reviews.filter { it.targetId == facility.id }
@@ -156,30 +156,40 @@ fun FacilityDetailScreen(
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold
                                 )
-                                Text(
-                                    text = facility.accreditation,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                if (facility.accreditation.isNotBlank()) {
+                                    Text(
+                                        text = facility.accreditation,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "${facility.address} • ${facility.distanceKm} km away",
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                        val addressLine = listOfNotNull(
+                            facility.address.takeIf { it.isNotBlank() },
+                            if (facility.distanceKm > 0.0) "${facility.distanceKm} km away" else null
+                        ).joinToString(" • ")
+                        if (addressLine.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = addressLine,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = facility.phone, style = MaterialTheme.typography.bodySmall)
+                        if (facility.phone.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(text = facility.phone, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -188,24 +198,28 @@ fun FacilityDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("${facility.rating}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            if (facility.rating > 0.0) {
+                                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("${facility.rating}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
-                            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.AccessTime, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("~${facility.waitTimeMinutes} min wait", style = MaterialTheme.typography.labelMedium)
+                            if (facility.waitTimeMinutes > 0) {
+                                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.AccessTime, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("~${facility.waitTimeMinutes} min wait", style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
                             }
                             if (facility.acceptsCashlessInsurance) {
@@ -256,34 +270,36 @@ fun FacilityDetailScreen(
             }
 
             // Departments
-            item {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Departments & Capabilities",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        facility.departments.forEach { dept ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                                border = CardDefaults.outlinedCardBorder()
-                            ) {
-                                Text(
-                                    text = dept,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
+            if (facility.departments.isNotEmpty()) {
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Departments & Capabilities",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            facility.departments.forEach { dept ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                                    border = CardDefaults.outlinedCardBorder()
+                                ) {
+                                    Text(
+                                        text = dept,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -331,8 +347,8 @@ fun FacilityDetailScreen(
                 }
             }
 
-            // Offered Tests (if Diagnostic Center)
-            if (!isHospital && diagnosticCenter != null) {
+            // Offered Tests (Diagnostic Centers and Hospitals with in-house lab tests)
+            if (diagnosticCenter != null && (!isHospital || diagnosticCenter.testsOffered.isNotEmpty())) {
                 item {
                     Text(
                         text = "Available Diagnostic Tests (${diagnosticCenter.testsOffered.size})",
@@ -340,27 +356,45 @@ fun FacilityDetailScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                items(diagnosticCenter.testsOffered) { test ->
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = CardDefaults.outlinedCardBorder(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                if (diagnosticCenter.testsOffered.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No individual lab tests published yet for ${facility.name}. Tap Directions or contact the lab directly.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    items(diagnosticCenter.testsOffered, key = { "fac_test_${it.id}_${it.name}" }) { test ->
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = CardDefaults.outlinedCardBorder(),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(test.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text("${test.sampleType} • Report in ${test.turnaroundTime}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("₹${test.price.toInt()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            }
-                            Button(onClick = { onBookTest(diagnosticCenter, test) }) {
-                                Text("Book")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(test.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    val testMeta = listOfNotNull(
+                                        test.sampleType.takeIf { it.isNotBlank() },
+                                        test.turnaroundTime.takeIf { it.isNotBlank() }?.let { "Report in $it" }
+                                    ).joinToString(" • ")
+                                    if (testMeta.isNotBlank()) {
+                                        Text(testMeta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (test.price > 0.0) {
+                                        Text("₹${test.price.toInt()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Button(onClick = { onBookTest(diagnosticCenter, test) }) {
+                                    Text("Book")
+                                }
                             }
                         }
                     }

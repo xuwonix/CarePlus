@@ -22,17 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,14 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.model.DiagnosticCenter
-import com.example.data.model.DiagnosticTest
 import com.example.data.model.HealthServiceCategory
 import com.example.data.model.NearbyFacility
-import com.example.data.model.ProcedureGuide
-import com.example.data.model.Specialist
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.viewmodel.HealthcareUiState
 import com.example.ui.viewmodel.MainNavTab
@@ -57,20 +46,13 @@ import com.example.ui.viewmodel.MainNavTab
 @Composable
 fun PatientHomeTab(
     state: HealthcareUiState,
-    onSearchQueryChange: (String) -> Unit,
     onNavigateTab: (MainNavTab) -> Unit,
     onNavigateToBooking: (subTab: Int, specialty: String) -> Unit,
-    onOpenDoctorProfile: (Specialist) -> Unit,
     onOpenFacilityDetail: (NearbyFacility) -> Unit,
     onOpenLocationPicker: () -> Unit,
-    onBookSpecialist: (Specialist) -> Unit,
-    onBookDiagnostic: (DiagnosticCenter, DiagnosticTest) -> Unit,
     onOpenChatWithDoctor: (doctorName: String, doctorId: String) -> Unit,
-    onLockedChatAttempt: (Specialist) -> Unit,
-    onSelectProcedure: (ProcedureGuide) -> Unit,
     onOpenInsuranceHub: () -> Unit,
-    onQuickEmergencySos: () -> Unit,
-    onOpenAiBookingHelper: () -> Unit
+    onQuickEmergencySos: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val activeAmbulance = state.patientAmbulanceRequests.firstOrNull { it.status != "COMPLETED" }
@@ -79,7 +61,6 @@ fun PatientHomeTab(
         it.status == "BOOKED" || it.status == "SAMPLE_COLLECTED"
     }
     val hasUpcoming = upcomingAppointments.isNotEmpty() || upcomingLabBookings.isNotEmpty()
-    val query = state.searchQuery.trim()
 
     LazyColumn(
         modifier = Modifier
@@ -88,7 +69,7 @@ fun PatientHomeTab(
         contentPadding = PaddingValues(bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Greeting, Location Pill & Universal Search Header
+        // 1. Greeting & Location Pill Header
         item {
             Column(
                 modifier = Modifier
@@ -147,7 +128,7 @@ fun PatientHomeTab(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = state.selectedLocationArea.substringBefore(","),
+                                text = state.selectedLocationArea.substringBefore(",").ifBlank { "Set Location" },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -155,48 +136,6 @@ fun PatientHomeTab(
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = {
-                        Text(
-                            text = strings.searchPlaceholder,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { onSearchQueryChange("") },
-                                modifier = Modifier.testTag("clear_search_button")
-                            ) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_search_input")
-                )
             }
         }
 
@@ -211,276 +150,124 @@ fun PatientHomeTab(
             }
         }
 
-        if (query.isNotEmpty()) {
-            val matchedDoctors = state.specialists.filter {
-                it.name.contains(query, ignoreCase = true) ||
-                    it.specialty.contains(query, ignoreCase = true) ||
-                    it.clinicHospital.contains(query, ignoreCase = true)
-            }
-            val matchedTests = state.diagnosticCenters.flatMap { center ->
-                center.testsOffered
-                    .filter {
-                        it.name.contains(query, ignoreCase = true) ||
-                            it.category.contains(query, ignoreCase = true) ||
-                            center.name.contains(query, ignoreCase = true)
-                    }
-                    .map { test -> center to test }
-            }
-            val matchedFacilities = state.nearbyFacilities.filter {
-                it.name.contains(query, ignoreCase = true) ||
-                    it.departments.any { dept -> dept.contains(query, ignoreCase = true) }
-            }
-            val matchedGuides = state.procedureGuides.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.summary.contains(query, ignoreCase = true)
-            }
-            val matchedCategories = HealthServiceCategory.entries.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.subtitle.contains(query, ignoreCase = true) ||
-                    strings.categoryTitle(it).contains(query, ignoreCase = true) ||
-                    strings.categorySubtitle(it).contains(query, ignoreCase = true)
-            }
-
-            val totalMatches = matchedDoctors.size + matchedTests.size +
-                matchedFacilities.size + matchedGuides.size + matchedCategories.size
-
-            item {
-                Text(
-                    text = "Search Results ($totalMatches)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+        // Upcoming Appointments (Doctors & Lab Tests)
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SectionHeaderRow(
+                    title = strings.upcomingAppointments,
+                    actionLabel = if (hasUpcoming) strings.viewAll else strings.bookNow,
+                    onAction = { onNavigateToBooking(if (hasUpcoming) 3 else 0, "All") }
                 )
-            }
-
-            if (totalMatches == 0) {
-                item {
+                Spacer(modifier = Modifier.height(8.dp))
+                if (!hasUpcoming) {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = CardDefaults.outlinedCardBorder(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
+                            .clickable { onNavigateToBooking(0, "All") }
+                            .testTag("empty_upcoming_appointments_card")
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text("No matches found for \"$query\"", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = "Try searching by specialty, doctor name, lab test, or hospital.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(strings.noUpcomingVisits, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = strings.noUpcomingVisitsSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = strings.bookNow, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(upcomingAppointments, key = { "appt_${it.id}" }) { appt ->
+                            UpcomingAppointmentCard(
+                                appointment = appt,
+                                onChatClick = { onOpenChatWithDoctor(appt.specialistName, appt.specialistId) },
+                                onCardClick = { onNavigateToBooking(3, "All") }
+                            )
+                        }
+                        items(upcomingLabBookings, key = { "lab_${it.id}" }) { lab ->
+                            UpcomingLabTestCard(
+                                booking = lab,
+                                onCardClick = { onNavigateToBooking(3, "All") }
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    AiBookingHelperBannerCard(
-                        onOpenAiHelper = onOpenAiBookingHelper,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-            } else {
-                if (matchedDoctors.isNotEmpty()) {
-                    item { SectionTitle("Doctors (${matchedDoctors.size})") }
-                    items(matchedDoctors) { doctor ->
-                        val isBooked = doctor.id in state.bookedSpecialistIds
-                        SearchDoctorResultCard(
-                            specialist = doctor,
-                            isBooked = isBooked,
-                            onOpenProfile = { onOpenDoctorProfile(doctor) },
-                            onBook = { onBookSpecialist(doctor) },
-                            onChat = {
-                                if (isBooked) {
-                                    onOpenChatWithDoctor(doctor.name, doctor.id)
-                                } else {
-                                    onLockedChatAttempt(doctor)
-                                }
-                            }
-                        )
-                    }
-                }
-                if (matchedTests.isNotEmpty()) {
-                    item { SectionTitle("Diagnostic Tests (${matchedTests.size})") }
-                    items(matchedTests) { (center, test) ->
-                        SearchTestResultCard(center = center, test = test, onBook = { onBookDiagnostic(center, test) })
-                    }
-                }
-                if (matchedFacilities.isNotEmpty()) {
-                    item { SectionTitle("Hospitals & Diagnostic Centres (${matchedFacilities.size})") }
-                    items(matchedFacilities) { facility ->
-                        NearbyFacilityCard(
-                            facility = facility,
-                            onAction = { onOpenFacilityDetail(facility) }
-                        )
-                    }
-                }
-                if (matchedGuides.isNotEmpty()) {
-                    item { SectionTitle("Procedure Guides (${matchedGuides.size})") }
-                    items(matchedGuides) { guide ->
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = CardDefaults.outlinedCardBorder(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .clickable { onSelectProcedure(guide) }
-                        ) {
-                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(guide.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text(guide.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    }
-                }
-                if (matchedCategories.isNotEmpty()) {
-                    item {
-                        SectionTitle("Healthcare Services (${matchedCategories.size})")
-                        Spacer(modifier = Modifier.height(6.dp))
-                        HealthServiceGrid(
-                            categories = matchedCategories,
-                            onCategoryClick = { cat ->
-                                handleCategoryNavigation(cat, onNavigateTab, onNavigateToBooking, onOpenInsuranceHub, onQuickEmergencySos)
-                            }
-                        )
-                    }
                 }
             }
-        } else {
-            // Gemini AI Booking Assistant Banner (supports Assamese, Hindi, English)
-            item {
-                AiBookingHelperBannerCard(
-                    onOpenAiHelper = onOpenAiBookingHelper,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+        }
+
+        // Health Service Categories
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SectionTitle(strings.healthServiceCategories)
+                Spacer(modifier = Modifier.height(10.dp))
+                HealthServiceGrid(
+                    categories = HealthServiceCategory.entries,
+                    onCategoryClick = { cat ->
+                        handleCategoryNavigation(cat, onNavigateTab, onNavigateToBooking, onOpenInsuranceHub, onQuickEmergencySos)
+                    }
                 )
             }
+        }
 
-            // Upcoming Appointments (Doctors & Lab Tests)
+        // Popular Medical Specialties
+        if (state.popularSpecialties.isNotEmpty()) {
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SectionHeaderRow(
-                        title = strings.upcomingAppointments,
-                        actionLabel = if (hasUpcoming) strings.viewAll else strings.bookNow,
-                        onAction = { onNavigateToBooking(if (hasUpcoming) 3 else 0, "All") }
+                        title = strings.popularSpecialties,
+                        actionLabel = strings.seeAll,
+                        onAction = { onNavigateToBooking(0, "All") }
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (!hasUpcoming) {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = CardDefaults.outlinedCardBorder(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .clickable { onNavigateToBooking(0, "All") }
-                                .testTag("empty_upcoming_appointments_card")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(strings.noUpcomingVisits, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        text = strings.noUpcomingVisitsSubtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = strings.bookNow, tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    } else {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(upcomingAppointments, key = { "appt_${it.id}" }) { appt ->
-                                UpcomingAppointmentCard(
-                                    appointment = appt,
-                                    onChatClick = { onOpenChatWithDoctor(appt.specialistName, appt.specialistId) },
-                                    onCardClick = { onNavigateToBooking(3, "All") }
-                                )
-                            }
-                            items(upcomingLabBookings, key = { "lab_${it.id}" }) { lab ->
-                                UpcomingLabTestCard(
-                                    booking = lab,
-                                    onCardClick = { onNavigateToBooking(3, "All") }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Health Service Categories
-            item {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SectionTitle(strings.healthServiceCategories)
                     Spacer(modifier = Modifier.height(10.dp))
-                    HealthServiceGrid(
-                        categories = HealthServiceCategory.entries,
-                        onCategoryClick = { cat ->
-                            handleCategoryNavigation(cat, onNavigateTab, onNavigateToBooking, onOpenInsuranceHub, onQuickEmergencySos)
-                        }
-                    )
-                }
-            }
-
-            // Popular Medical Specialties
-            if (state.popularSpecialties.isNotEmpty()) {
-                item {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SectionHeaderRow(
-                            title = strings.popularSpecialties,
-                            actionLabel = strings.seeAll,
-                            onAction = { onNavigateToBooking(0, "All") }
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(state.popularSpecialties) { specialty ->
-                                SpecialtyTileCard(
-                                    specialty = specialty,
-                                    onClick = { onNavigateToBooking(0, specialty.name) }
-                                )
-                            }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(state.popularSpecialties) { specialty ->
+                            SpecialtyTileCard(
+                                specialty = specialty,
+                                onClick = { onNavigateToBooking(0, specialty.name) }
+                            )
                         }
                     }
                 }
             }
+        }
 
-            // Nearby Hospitals & Diagnostic Centres
-            item {
-                Column {
-                    SectionHeaderRow(
-                        title = strings.nearbyHospitalsTitle,
-                        actionLabel = strings.bookTestAction,
-                        onAction = { onNavigateToBooking(1, "All") }
-                    )
+        // Nearby Hospitals & Diagnostic Centres
+        item {
+            Column {
+                SectionHeaderRow(
+                    title = strings.nearbyHospitalsTitle,
+                    actionLabel = strings.bookTestAction,
+                    onAction = { onNavigateToBooking(1, "All") }
+                )
+                if (state.selectedLocationArea.isNotBlank()) {
                     Text(
                         text = "${strings.showingFacilitiesNear} ${state.selectedLocationArea}",
                         style = MaterialTheme.typography.labelMedium,
@@ -489,52 +276,62 @@ fun PatientHomeTab(
                     )
                 }
             }
+        }
 
-            if (state.nearbyFacilities.isEmpty()) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                        ),
+        if (state.nearbyFacilities.isEmpty()) {
+            item {
+                val deniedCore = state.backendSyncDiagnostics.corePermissionDenied
+                val dbId = state.backendSyncDiagnostics.databaseId
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.LocationOn,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "No hospitals or clinics listed yet",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Connected to live backend directory. Facilities added in Firestore will appear here automatically.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (deniedCore.isNotEmpty()) {
+                                "Backend access blocked by Firestore rules"
+                            } else {
+                                "No hospitals or clinics listed yet"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (deniedCore.isNotEmpty()) {
+                                "Permission denied on ${deniedCore.joinToString(", ")} in database $dbId. Publish updated firestore.rules in Firebase Console."
+                            } else {
+                                "Connected to database ${dbId.ifBlank { "Firestore" }}. Registered hospitals and diagnostic centres will appear here automatically."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-            } else {
-                items(state.nearbyFacilities) { facility ->
-                    NearbyFacilityCard(
-                        facility = facility,
-                        onAction = { onOpenFacilityDetail(facility) }
-                    )
-                }
+            }
+        } else {
+            items(state.nearbyFacilities, key = { "home_fac_${it.id}" }) { facility ->
+                NearbyFacilityCard(
+                    facility = facility,
+                    onAction = { onOpenFacilityDetail(facility) }
+                )
             }
         }
     }

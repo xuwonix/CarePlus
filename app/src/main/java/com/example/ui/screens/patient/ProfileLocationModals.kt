@@ -1,10 +1,7 @@
 package com.example.ui.screens.patient
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
-import android.location.Geocoder
-import android.location.LocationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +61,8 @@ import com.example.data.model.FamilyMember
 import com.example.data.model.UserInsurancePolicy
 import com.example.data.model.UserProfile
 import com.example.data.repository.HealthcareCatalog
+import com.example.util.DeviceLocationHelper
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -180,7 +181,7 @@ fun SubmitInsuranceClaimModal(
                     value = procedureName,
                     onValueChange = { procedureName = it },
                     label = { Text("Medical Procedure / Admission *") },
-                    placeholder = { Text("e.g. Surgery, Hospitalization, Endoscopy") },
+                    placeholder = { Text("Enter procedure or admission reason") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -188,7 +189,7 @@ fun SubmitInsuranceClaimModal(
                     value = amountText,
                     onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
                     label = { Text("Estimated / Billed Amount (₹) *") },
-                    placeholder = { Text("e.g. 15000") },
+                    placeholder = { Text("Enter amount in INR") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -537,7 +538,7 @@ fun AddMedicalRecordModal(
                     value = doctor,
                     onValueChange = { doctor = it },
                     label = { Text("Doctor or Lab Name (optional)") },
-                    placeholder = { Text("e.g. Hospital, clinic, or doctor name") },
+                    placeholder = { Text("Enter hospital, clinic, or doctor name") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -620,7 +621,7 @@ fun EditPatientProfileModal(
     var phone by remember { mutableStateOf(currentProfile.phone) }
     var age by remember { mutableStateOf(currentProfile.age) }
     var gender by remember { mutableStateOf(currentProfile.gender) }
-    var bloodGroup by remember { mutableStateOf(currentProfile.bloodGroup.ifBlank { "O+" }) }
+    var bloodGroup by remember { mutableStateOf(currentProfile.bloodGroup) }
     var allergies by remember { mutableStateOf(currentProfile.allergies) }
     var chronicConditions by remember { mutableStateOf(currentProfile.chronicConditions) }
     var emergencyContactName by remember { mutableStateOf(currentProfile.emergencyContactName) }
@@ -751,10 +752,10 @@ fun AddFamilyMemberModal(
     val bloodGroups = listOf("O+", "A+", "B+", "AB+", "O-", "A-")
 
     var name by remember { mutableStateOf("") }
-    var relationship by remember { mutableStateOf("Spouse") }
+    var relationship by remember { mutableStateOf("") }
     var age by remember { mutableStateOf("") }
-    var gender by remember { mutableStateOf("Female") }
-    var bloodGroup by remember { mutableStateOf("O+") }
+    var gender by remember { mutableStateOf("") }
+    var bloodGroup by remember { mutableStateOf("") }
     var allergies by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
 
@@ -860,45 +861,37 @@ fun LocationPickerModal(
     onConfirm: (area: String, address: String) -> Unit
 ) {
     val context = LocalContext.current
-    var selectedArea by remember { mutableStateOf(currentArea.ifBlank { "Mission Chariali, Tezpur" }) }
+    val scope = rememberCoroutineScope()
+    var selectedArea by remember { mutableStateOf(currentArea) }
     var address by remember { mutableStateOf(currentAddress) }
     var locationStatus by remember { mutableStateOf<String?>(null) }
+    var isDetecting by remember { mutableStateOf(false) }
 
-    fun resolveDeviceCoarseLocation(ctx: Context) {
-        try {
-            val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-            @Suppress("MissingPermission")
-            val loc = lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                ?: lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            if (loc != null) {
-                val geocoder = Geocoder(ctx, Locale.getDefault())
-                @Suppress("DEPRECATION")
-                val addresses = geocoder.getFromLocation(loc.latitude, loc.longitude, 1)
-                val resolved = addresses?.firstOrNull()
-                if (resolved != null) {
-                    val line = resolved.getAddressLine(0) ?: (resolved.locality ?: "Tezpur, Assam")
-                    address = line
-                    val areaMatch = HealthcareCatalog.metroAreas.firstOrNull {
-                        line.contains(it.substringBefore(","), ignoreCase = true)
-                    } ?: "Mission Chariali, Tezpur"
-                    selectedArea = areaMatch
-                    locationStatus = "Detected device location: $areaMatch"
-                } else {
-                    locationStatus = "GPS lock (${String.format(Locale.US, "%.2f, %.2f", loc.latitude, loc.longitude)}) mapped to Mission Chariali, Tezpur"
+    fun detectLocationNow() {
+        scope.launch {
+            isDetecting = true
+            locationStatus = "Detecting your current location..."
+            val detected = DeviceLocationHelper.detectCurrentLocation(context)
+            isDetecting = false
+            if (detected != null) {
+                selectedArea = detected.displayArea
+                if (detected.fullAddress.isNotBlank()) {
+                    address = detected.fullAddress
                 }
+                locationStatus = "Detected location: ${detected.displayArea}"
             } else {
-                locationStatus = "No cached GPS fix on emulator; pick a service zone below."
+                locationStatus = "Could not obtain GPS fix right now; pick a service zone below."
             }
-        } catch (_: Exception) {
-            locationStatus = "Could not query GPS; pick a service zone below."
         }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
-            resolveDeviceCoarseLocation(context)
+            detectLocationNow()
         } else {
             locationStatus = "Location permission denied. Select your area manually below."
         }
@@ -916,23 +909,34 @@ fun LocationPickerModal(
             ) {
                 OutlinedButton(
                     onClick = {
-                        val granted = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (granted) {
-                            resolveDeviceCoarseLocation(context)
+                        if (DeviceLocationHelper.hasLocationPermission(context)) {
+                            detectLocationNow()
                         } else {
-                            permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            permissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
                         }
                     },
+                    enabled = !isDetecting,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("use_device_location_button")
                 ) {
-                    Icon(Icons.Default.MyLocation, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Detect Current Location")
+                    if (isDetecting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Detecting Location...")
+                    } else {
+                        Icon(Icons.Default.MyLocation, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Detect Current Location")
+                    }
                 }
 
                 if (locationStatus != null) {

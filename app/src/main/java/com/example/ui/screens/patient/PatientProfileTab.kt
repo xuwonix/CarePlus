@@ -70,6 +70,7 @@ import com.example.data.model.InsuranceClaim
 import com.example.data.model.PaymentRecord
 import com.example.data.model.UserInsurancePolicy
 import com.example.data.model.UserProfile
+import com.example.data.repository.BackendSyncDiagnostics
 import com.example.ui.i18n.LocalAppStrings
 import java.text.NumberFormat
 import java.util.Locale
@@ -82,6 +83,11 @@ fun PatientProfileTab(
     userPolicies: List<UserInsurancePolicy>,
     tiedUpInsurerCount: Int,
     claims: List<InsuranceClaim>,
+    syncDiagnostics: BackendSyncDiagnostics = BackendSyncDiagnostics(),
+    syncedFacilitiesCount: Int = 0,
+    syncedDoctorsCount: Int = 0,
+    syncedLabTestsCount: Int = 0,
+    syncedAmbulancesCount: Int = 0,
     isDarkMode: Boolean = false,
     onToggleDarkMode: (Boolean) -> Unit = {},
     isClearingData: Boolean = false,
@@ -182,8 +188,9 @@ fun PatientProfileTab(
                         listOf(iceName, icePhone).filter { it.isNotBlank() }.joinToString(" • ")
                     }
 
+                    val gender = profile?.gender?.ifBlank { "Not set" } ?: "Not set"
                     Text(
-                        text = "Blood Group: $blood • Age: $age • ${profile?.gender ?: "Patient"}",
+                        text = "Blood Group: $blood • Age: $age • $gender",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -206,7 +213,7 @@ fun PatientProfileTab(
                     ) {
                         Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        val areaText = profile?.locationArea?.ifBlank { "Mission Chariali, Tezpur" } ?: "Mission Chariali, Tezpur"
+                        val areaText = profile?.locationArea?.ifBlank { "Set Location" } ?: "Set Location"
                         val addrText = profile?.savedAddress?.ifBlank { "Tap to set home address" } ?: "Tap to set home address"
                         Text(
                             text = "$areaText • ${addrText.take(34)}",
@@ -575,6 +582,39 @@ fun PatientProfileTab(
                             onCheckedChange = onToggleDarkMode,
                             modifier = Modifier.testTag("profile_dark_mode_switch")
                         )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    // Backend Directory Sync Status
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.testTag("profile_backend_sync_status")
+                    ) {
+                        val deniedCore = syncDiagnostics.corePermissionDenied
+                        Text(
+                            text = "Backend Directory Sync",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Database: ${syncDiagnostics.databaseId.ifBlank { "Connecting..." }}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "$syncedFacilitiesCount hospitals/labs • $syncedDoctorsCount doctors • $syncedLabTestsCount lab tests • $syncedAmbulancesCount ambulances",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (deniedCore.isNotEmpty()) {
+                            Text(
+                                text = "Access blocked by Firestore rules on: ${deniedCore.joinToString(", ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))

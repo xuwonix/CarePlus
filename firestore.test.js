@@ -343,12 +343,63 @@ test("Backend catalog collections allow authenticated reads and deny client writ
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const catalogCollections = [
     "specialists",
+    "doctors",
+    "doctor_profiles",
+    "registered_doctors",
+    "physicians",
+    "practitioners",
     "facilities",
+    "hospitals",
+    "registered_hospitals",
+    "hospital_registrations",
+    "hospital_profiles",
+    "clinics",
+    "medical_centers",
+    "medical_centres",
+    "healthcare_facilities",
+    "providers",
+    "healthcare_providers",
+    "partners",
+    "organizations",
     "diagnostic_centers",
+    "diagnosticCenters",
+    "diagnostic_centres",
+    "diagnosticCentres",
+    "diagnostic_labs",
+    "diagnosticLabs",
+    "diagnostics",
+    "labs",
+    "pathology_labs",
+    "pathologyLabs",
+    "diagnostic_profiles",
+    "lab_tests",
+    "labTests",
+    "diagnostic_tests",
+    "diagnosticTests",
+    "tests",
+    "pathology_tests",
+    "pathologyTests",
+    "medical_tests",
+    "medicalTests",
+    "test_packages",
+    "testPackages",
+    "health_packages",
+    "healthPackages",
+    "packages",
+    "ambulances",
+    "ambulance_services",
+    "ambulanceServices",
+    "emergency_vehicles",
     "home_care_services",
+    "homeCareServices",
+    "home_care",
     "insurance_partners",
+    "insurancePartners",
     "procedure_guides",
+    "procedureGuides",
     "specialties",
+    "medical_specialties",
+    "departments",
   ];
 
   for (const col of catalogCollections) {
@@ -356,6 +407,36 @@ test("Backend catalog collections allow authenticated reads and deny client writ
     await assertSucceeds(aliceDb.collection(col).get());
     await assertFails(aliceDb.collection(col).doc("tamper_1").set({ name: "Injected" }));
   }
+
+  // Verify nested lab tests subcollections & collectionGroup reads
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const adminDb = context.firestore();
+    await adminDb
+      .collection("diagnostic_labs")
+      .doc("lab_sub_1")
+      .collection("tests")
+      .doc("cbc_1")
+      .set({ name: "CBC", price: 350 });
+    await adminDb
+      .collection("hospitals")
+      .doc("hosp_sub_1")
+      .collection("lab_tests")
+      .doc("thyroid_1")
+      .set({ name: "Thyroid Profile", price: 600 });
+  });
+
+  await assertFails(unauthDb.collectionGroup("tests").get());
+  await assertSucceeds(aliceDb.collectionGroup("tests").get());
+  await assertFails(unauthDb.collectionGroup("lab_tests").get());
+  await assertSucceeds(aliceDb.collectionGroup("lab_tests").get());
+  await assertFails(
+    aliceDb
+      .collection("diagnostic_labs")
+      .doc("lab_sub_1")
+      .collection("tests")
+      .doc("tamper_sub")
+      .set({ name: "Injected" })
+  );
 });
 
 test("Account deletion & data wipe: owner can delete all own records including payments and sent/received chats, while other users are denied", async () => {

@@ -21,10 +21,10 @@ data class Specialist(
     val nextAvailableSlot: String = "",
     val bio: String = "",
     val qualifications: String = "",
-    val languages: List<String> = listOf("English"),
+    val languages: List<String> = emptyList(),
     val offersVideoConsult: Boolean = true,
     val availableDays: List<String> = emptyList(),
-    val timeSlots: List<String> = listOf("09:00 AM", "10:30 AM", "02:00 PM", "04:30 PM", "06:00 PM"),
+    val timeSlots: List<String> = emptyList(),
     val latitude: Double = 0.0,
     val longitude: Double = 0.0
 )

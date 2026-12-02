@@ -228,7 +228,92 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /doctors/{doctorId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /doctor_profiles/{doctorId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /registered_doctors/{doctorId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /physicians/{doctorId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /practitioners/{doctorId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
     match /facilities/{facilityId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /hospitals/{hospitalId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /registered_hospitals/{hospitalId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /hospital_registrations/{hospitalId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /hospital_profiles/{hospitalId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /clinics/{clinicId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /medical_centers/{centerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /medical_centres/{centerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /healthcare_facilities/{facilityId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /providers/{providerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /healthcare_providers/{providerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /partners/{partnerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /organizations/{orgId} {
       allow read: if isAuthenticated();
       allow write: if false;
     }
@@ -238,7 +323,87 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /diagnosticCenters/{centerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /diagnostic_centres/{centerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /diagnosticCentres/{centerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /diagnostic_labs/{labId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /diagnosticLabs/{labId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /diagnostics/{labId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /labs/{labId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /pathology_labs/{labId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /pathologyLabs/{labId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /diagnostic_profiles/{labId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /ambulances/{ambulanceId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /ambulance_services/{ambulanceId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /ambulanceServices/{ambulanceId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /emergency_vehicles/{vehicleId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
     match /home_care_services/{serviceId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /homeCareServices/{serviceId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /home_care/{serviceId} {
       allow read: if isAuthenticated();
       allow write: if false;
     }
@@ -248,12 +413,113 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /insurancePartners/{partnerId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
     match /procedure_guides/{guideId} {
       allow read: if isAuthenticated();
       allow write: if false;
     }
 
+    match /procedureGuides/{guideId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
     match /specialties/{specialtyId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /medical_specialties/{specialtyId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /departments/{departmentId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Top-level and nested subcollection lab test catalogs (supports direct and collectionGroup queries)
+    match /{path=**}/lab_tests/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/labTests/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/diagnostic_tests/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/diagnosticTests/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/tests/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/pathology_tests/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/pathologyTests/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/medical_tests/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/medicalTests/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/test_packages/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/testPackages/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/health_packages/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/healthPackages/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/packages/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/testsOffered/{testId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /{path=**}/tests_offered/{testId} {
       allow read: if isAuthenticated();
       allow write: if false;
     }

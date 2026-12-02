@@ -217,7 +217,7 @@ fun ChatConsultationScreen(
 
     val quickChips = when {
         isInsuranceChat -> listOf(
-            "Compare family health plans (Tezpur & Biswanath)",
+            "Compare family health plans",
             "Check cashless hospital coverage",
             "Help with cashless pre-authorization",
             "Check PM-JAY / MMAAY eligibility"
@@ -230,9 +230,9 @@ fun ChatConsultationScreen(
         )
         else -> listOf(
             "Sharing my latest prescription",
-            "Attached recent BP reading (120/80)",
-            "Confirming pre-visit fasting hours",
-            "Requesting prescription refill"
+            "Sharing my recent lab report",
+            "Confirming pre-visit preparation",
+            "Requesting follow-up guidance"
         )
     }
 

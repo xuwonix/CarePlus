@@ -56,17 +56,17 @@ fun PatientOnboardingScreen(
     var phone by remember(initialProfile.userId) { mutableStateOf(initialProfile.phone) }
     var age by remember(initialProfile.userId) { mutableStateOf(initialProfile.age) }
     var gender by remember(initialProfile.userId) {
-        mutableStateOf(initialProfile.gender.ifBlank { "Prefer not to say" })
+        mutableStateOf(initialProfile.gender)
     }
     var bloodGroup by remember(initialProfile.userId) {
-        mutableStateOf(initialProfile.bloodGroup.ifBlank { "O+" })
+        mutableStateOf(initialProfile.bloodGroup)
     }
     var allergies by remember(initialProfile.userId) { mutableStateOf(initialProfile.allergies) }
     var chronicConditions by remember(initialProfile.userId) { mutableStateOf(initialProfile.chronicConditions) }
     var emergencyContactName by remember(initialProfile.userId) { mutableStateOf(initialProfile.emergencyContactName) }
     var emergencyContactPhone by remember(initialProfile.userId) { mutableStateOf(initialProfile.emergencyContactPhone) }
     var locationArea by remember(initialProfile.userId) {
-        mutableStateOf(initialProfile.locationArea.ifBlank { "Mission Chariali, Tezpur" })
+        mutableStateOf(initialProfile.locationArea)
     }
     var savedAddress by remember(initialProfile.userId) { mutableStateOf(initialProfile.savedAddress) }
 
@@ -163,7 +163,7 @@ fun PatientOnboardingScreen(
                                 value = age,
                                 onValueChange = { age = it },
                                 label = { Text("Age") },
-                                placeholder = { Text("e.g. 30") },
+                                placeholder = { Text("Enter age") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier
                                     .weight(1f)
@@ -174,7 +174,7 @@ fun PatientOnboardingScreen(
                                 value = phone,
                                 onValueChange = { phone = it },
                                 label = { Text("Mobile Phone") },
-                                placeholder = { Text("+91 98640 ...") },
+                                placeholder = { Text("Enter mobile number") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 modifier = Modifier
                                     .weight(1.7f)
@@ -252,7 +252,7 @@ fun PatientOnboardingScreen(
                             value = allergies,
                             onValueChange = { allergies = it },
                             label = { Text("Known Allergies") },
-                            placeholder = { Text("e.g. Penicillin, Sulfa, Peanuts, or None") },
+                            placeholder = { Text("Enter any known allergies") },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("onboarding_allergies_input"),
@@ -263,7 +263,7 @@ fun PatientOnboardingScreen(
                             value = chronicConditions,
                             onValueChange = { chronicConditions = it },
                             label = { Text("Existing Conditions / Medications") },
-                            placeholder = { Text("e.g. Asthma, Diabetes, Hypertension, or None") },
+                            placeholder = { Text("Enter existing conditions or medications") },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("onboarding_conditions_input"),
@@ -306,7 +306,7 @@ fun PatientOnboardingScreen(
                             value = emergencyContactPhone,
                             onValueChange = { emergencyContactPhone = it },
                             label = { Text("Emergency Contact Phone") },
-                            placeholder = { Text("+91 98640 ...") },
+                            placeholder = { Text("Enter emergency contact phone") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -329,8 +329,8 @@ fun PatientOnboardingScreen(
                                     age = age.trim(),
                                     gender = gender,
                                     bloodGroup = bloodGroup,
-                                    allergies = allergies.trim().ifBlank { "None reported" },
-                                    chronicConditions = chronicConditions.trim().ifBlank { "None" },
+                                    allergies = allergies.trim(),
+                                    chronicConditions = chronicConditions.trim(),
                                     emergencyContactName = emergencyContactName.trim(),
                                     emergencyContactPhone = emergencyContactPhone.trim(),
                                     locationArea = locationArea,

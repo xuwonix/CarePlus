@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.AmbulanceService
 import com.example.data.model.DiagnosticCenter
 import com.example.data.model.DiagnosticTest
 import com.example.data.model.HomeCareService
@@ -66,6 +67,7 @@ class GeminiBookingViewModel : ViewModel() {
     private var diagnosticCenters: List<DiagnosticCenter> = emptyList()
     private var homeCareServices: List<HomeCareService> = emptyList()
     private var facilities: List<NearbyFacility> = emptyList()
+    private var ambulances: List<AmbulanceService> = emptyList()
 
     private var generativeModel: GenerativeModel? = null
     private var chatSession: Chat? = null
@@ -84,18 +86,21 @@ class GeminiBookingViewModel : ViewModel() {
         liveSpecialists: List<Specialist>,
         liveDiagnosticCenters: List<DiagnosticCenter>,
         liveHomeCareServices: List<HomeCareService>,
-        liveFacilities: List<NearbyFacility>
+        liveFacilities: List<NearbyFacility>,
+        liveAmbulances: List<AmbulanceService> = emptyList()
     ) {
         val newSig = listOf(
-            liveSpecialists.map { it.id },
-            liveDiagnosticCenters.map { it.id },
-            liveHomeCareServices.map { it.id },
-            liveFacilities.map { it.id }
+            liveSpecialists,
+            liveDiagnosticCenters,
+            liveHomeCareServices,
+            liveFacilities,
+            liveAmbulances
         ).hashCode()
         specialists = liveSpecialists
         diagnosticCenters = liveDiagnosticCenters
         homeCareServices = liveHomeCareServices
         facilities = liveFacilities
+        ambulances = liveAmbulances
         if (newSig != catalogSignature) {
             catalogSignature = newSig
             // Rebuild model lazily with latest backend directory when session hasn't started yet
@@ -575,6 +580,13 @@ class GeminiBookingViewModel : ViewModel() {
                 "- facilityId=${fac.id} | ${fac.name} (${fac.facilityType}) | Address: ${fac.address} | 24x7ER: ${fac.hasEmergencyUnit} | Phone: ${fac.phone}"
             }
         }
+        val ambulancesCatalog = if (ambulances.isEmpty()) {
+            "(No ambulance units currently listed in backend directory; advise 108 EMS or Emergency SOS)"
+        } else {
+            ambulances.joinToString("\n") { amb ->
+                "- ambulanceId=${amb.id} | ${amb.name} (${amb.serviceType}) | Vehicle: ${amb.vehicleNumber} | Base: ${amb.baseLocation} | Phone: ${amb.driverPhone} | Available: ${amb.available} | ETA: ~${amb.estimatedResponseMinutes} min"
+            }
+        }
 
         return """
             You are Nidanmitra AI Booking Helper, a warm, patient, easy-to-understand healthcare booking assistant for patients in Tezpur and Biswanath Chariali, Assam, India.
@@ -612,6 +624,9 @@ class GeminiBookingViewModel : ViewModel() {
 
             HOSPITALS & CLINICS FOR DIRECTIONS:
             $facilitiesCatalog
+
+            AVAILABLE AMBULANCES:
+            $ambulancesCatalog
         """.trimIndent()
     }
 }

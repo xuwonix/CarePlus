@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AmbulanceService
 import com.example.data.model.DiagnosticCenter
 import com.example.data.model.DiagnosticTest
 import com.example.data.model.FamilyMember
@@ -72,13 +73,21 @@ private fun upcomingBookingDates(includeToday: Boolean, count: Int = 4): List<St
 fun AmbulanceDispatchModal(
     defaultAddress: String = "",
     defaultPhone: String = "",
+    availableAmbulances: List<AmbulanceService> = emptyList(),
+    preselectedAmbulance: AmbulanceService? = null,
     onDismiss: () -> Unit,
-    onConfirm: (pickup: String, emergencyType: String, ambulanceType: String, phone: String) -> Unit
+    onConfirm: (pickup: String, emergencyType: String, ambulanceType: String, phone: String, selectedAmbulance: AmbulanceService?) -> Unit
 ) {
     var pickupAddress by remember { mutableStateOf(defaultAddress) }
     var patientPhone by remember { mutableStateOf(defaultPhone) }
     var selectedEmergencyType by remember { mutableStateOf("CARDIAC_OR_RESPIRATORY") }
-    var selectedVehicleType by remember { mutableStateOf("ADVANCED_CARDIAC") }
+    var selectedUnit by remember(preselectedAmbulance) { mutableStateOf(preselectedAmbulance) }
+    var selectedVehicleType by remember(preselectedAmbulance) {
+        mutableStateOf(preselectedAmbulance?.serviceType?.ifBlank { "ADVANCED_CARDIAC" } ?: "ADVANCED_CARDIAC")
+    }
+    val liveAvailableUnits = remember(availableAmbulances) {
+        availableAmbulances.filter { it.available }
+    }
 
     val emergencyTypes = listOf(
         "CARDIAC_OR_RESPIRATORY" to "Chest Pain / Heart / Breathing Trouble",
@@ -127,7 +136,7 @@ fun AmbulanceDispatchModal(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Tezpur & Biswanath 108 and partner hospital ambulances dispatch immediately with ER pre-alert.",
+                    text = "Emergency 108 and partner hospital ambulances dispatch immediately with ER pre-alert.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -136,7 +145,7 @@ fun AmbulanceDispatchModal(
                     value = pickupAddress,
                     onValueChange = { pickupAddress = it },
                     label = { Text("Exact Pickup Location / Landmark") },
-                    placeholder = { Text("e.g. Mission Chariali, Tezpur or Biswanath Chariali") },
+                    placeholder = { Text("Enter pickup address or nearby landmark") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("ambulance_pickup_input"),
@@ -147,7 +156,7 @@ fun AmbulanceDispatchModal(
                     value = patientPhone,
                     onValueChange = { patientPhone = it },
                     label = { Text("Contact Phone for Paramedic") },
-                    placeholder = { Text("+91 98640 ...") },
+                    placeholder = { Text("Enter contact phone number") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("ambulance_phone_input"),
@@ -173,6 +182,40 @@ fun AmbulanceDispatchModal(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(text = label, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                if (liveAvailableUnits.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Choose Live Available Unit (Optional):",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(
+                                selected = selectedUnit == null,
+                                onClick = { selectedUnit = null },
+                                label = { Text("Auto-Assign Nearest", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                        items(liveAvailableUnits) { unit ->
+                            val label = listOfNotNull(
+                                unit.name.takeIf { it.isNotBlank() },
+                                unit.vehicleNumber.takeIf { it.isNotBlank() }
+                            ).joinToString(" • ")
+                            FilterChip(
+                                selected = selectedUnit?.id == unit.id,
+                                onClick = {
+                                    selectedUnit = unit
+                                    if (unit.serviceType.isNotBlank()) {
+                                        selectedVehicleType = unit.serviceType
+                                    }
+                                },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
                     }
                 }
 
@@ -236,7 +279,7 @@ fun AmbulanceDispatchModal(
         confirmButton = {
             Button(
                 onClick = {
-                    onConfirm(pickupAddress, selectedEmergencyType, selectedVehicleType, patientPhone)
+                    onConfirm(pickupAddress, selectedEmergencyType, selectedVehicleType, patientPhone, selectedUnit)
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
@@ -368,7 +411,7 @@ fun BookSpecialistModal(
                     value = notesText,
                     onValueChange = { notesText = it },
                     label = { Text("Symptoms / Reason for Visit") },
-                    placeholder = { Text("e.g. Palpitations or follow-up checkup") },
+                    placeholder = { Text("Describe symptoms or reason for visit") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(84.dp)
@@ -453,12 +496,14 @@ fun BookDiagnosticModal(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Prep: ${test.preparationSummary}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.secondary
-                )
+                if (test.preparationSummary.isNotBlank()) {
+                    Text(
+                        text = "Prep: ${test.preparationSummary}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
 
                 Text("Patient:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -587,7 +632,13 @@ fun BookHomeCareModal(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("${service.providerTeam} • ${service.duration}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                val homeCareMeta = listOfNotNull(
+                    service.providerTeam.takeIf { it.isNotBlank() },
+                    service.duration.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                if (homeCareMeta.isNotBlank()) {
+                    Text(homeCareMeta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                }
 
                 Text("Care For:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

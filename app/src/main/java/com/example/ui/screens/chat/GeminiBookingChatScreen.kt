@@ -237,23 +237,23 @@ fun GeminiBookingChatScreen(
         when (state.preferredLanguage) {
             AppLanguage.ASSAMESE -> listOf(
                 "মোৰ জ্বৰ হৈছে, এজন ভাল ডাক্তৰ বুক কৰাত সহায় কৰক",
-                "বিশ্বনাথ চাৰিআলিত শিশুৰ ডাক্তৰ লাগে",
-                "ঘৰৰ পৰা তেজ পৰীক্ষা (Blood Test) বুক কৰিব লাগে",
-                "তেজপুৰৰ ওচৰৰ হাস্পতালৰ দিশা-নিৰ্দেশ দিয়ক",
+                "ওচৰৰ শিশুৰ ডাক্তৰ বিচাৰি দিয়ক",
+                "ঘৰৰ পৰা লেব পৰীক্ষা বুক কৰিব লাগে",
+                "ওচৰৰ হাস্পতালৰ দিশা-নিৰ্দেশ দিয়ক",
                 "ঘৰতে নাৰ্চিং সেৱা বুক কৰক"
             )
             AppLanguage.HINDI -> listOf(
                 "मुझे बुखार है, डॉक्टर बुक करने में मदद करें",
-                "विश्वनाथ चारियाली में बच्चों के डॉक्टर चाहिए",
-                "घर से ब्लड टेस्ट (CBC) बुक करना है",
+                "नज़दीकी बच्चों के डॉक्टर खोजें",
+                "घर से लैब टेस्ट बुक करना है",
                 "नज़दीकी अस्पताल का रास्ता बताइए",
                 "होम नर्सिंग सेवा बुक करें"
             )
             AppLanguage.ENGLISH -> listOf(
                 "Help me book a doctor for fever",
                 "অসমীয়াত ডাক্তৰ বুক কৰাত সহায় কৰক",
-                "Book a blood test with home pickup",
-                "Pediatrician in Biswanath Chariali",
+                "Book a lab test with home pickup",
+                "Find a nearby pediatrician",
                 "Directions to nearest hospital"
             )
         }

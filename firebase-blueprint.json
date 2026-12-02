@@ -335,6 +335,107 @@
         "subtitle": { "type": "string" },
         "doctorCount": { "type": "number" }
       }
+    },
+    "Ambulance": {
+      "collection": "ambulances",
+      "fields": {
+        "name": { "type": "string" },
+        "serviceType": { "type": "string" },
+        "vehicleNumber": { "type": "string" },
+        "driverName": { "type": "string" },
+        "driverPhone": { "type": "string" },
+        "hospitalName": { "type": "string" },
+        "baseLocation": { "type": "string" },
+        "equipmentSummary": { "type": "string" },
+        "estimatedResponseMinutes": { "type": "number" },
+        "available": { "type": "boolean" },
+        "open24x7": { "type": "boolean" },
+        "chargeLabel": { "type": "string" },
+        "distanceKm": { "type": "number" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" }
+      }
+    },
+    "Hospital": {
+      "collection": "hospitals",
+      "fields": {
+        "name": { "type": "string" },
+        "facilityType": { "type": "string" },
+        "address": { "type": "string" },
+        "distanceKm": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "isOpen24x7": { "type": "boolean" },
+        "hasEmergencyUnit": { "type": "boolean" },
+        "departments": { "type": "array" },
+        "waitTimeMinutes": { "type": "number" },
+        "phone": { "type": "string" },
+        "accreditation": { "type": "string" },
+        "acceptsCashlessInsurance": { "type": "boolean" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" }
+      }
+    },
+    "Doctor": {
+      "collection": "doctors",
+      "fields": {
+        "name": { "type": "string" },
+        "title": { "type": "string" },
+        "specialty": { "type": "string" },
+        "experienceYears": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "clinicHospital": { "type": "string" },
+        "hospitalId": { "type": "string" },
+        "address": { "type": "string" },
+        "fee": { "type": "number" },
+        "nextAvailableSlot": { "type": "string" },
+        "bio": { "type": "string" },
+        "qualifications": { "type": "string" },
+        "languages": { "type": "array" },
+        "offersVideoConsult": { "type": "boolean" },
+        "availableDays": { "type": "array" },
+        "timeSlots": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" }
+      }
+    },
+    "Clinic": {
+      "collection": "clinics",
+      "fields": {
+        "name": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "departments": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" }
+      }
+    },
+    "DiagnosticLab": {
+      "collection": "diagnostic_labs",
+      "fields": {
+        "name": { "type": "string" },
+        "address": { "type": "string" },
+        "providesHomeCollection": { "type": "boolean" },
+        "accreditation": { "type": "string" },
+        "operatingHours": { "type": "string" },
+        "testsOffered": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" }
+      }
+    },
+    "LabTest": {
+      "collection": "lab_tests",
+      "fields": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "centerId": { "type": "string" },
+        "centerName": { "type": "string" },
+        "sampleType": { "type": "string" },
+        "turnaroundTime": { "type": "string" },
+        "preparationSummary": { "type": "string" },
+        "price": { "type": "number" }
+      }
     }
   }
 }

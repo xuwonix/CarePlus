@@ -22,11 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MedicalServices
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Biotech
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
@@ -35,10 +34,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Tab
@@ -84,8 +81,7 @@ fun PatientBookingTab(
     onRescheduleHomeCare: (HomeCareBooking) -> Unit,
     onCancelHomeCare: (String) -> Unit,
     onOpenChatWithDoctor: (doctorName: String, doctorId: String) -> Unit,
-    onLockedChatAttempt: (Specialist) -> Unit,
-    onOpenAiBookingHelper: () -> Unit
+    onLockedChatAttempt: (Specialist) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val subTabs = listOf(
@@ -94,7 +90,6 @@ fun PatientBookingTab(
         "home_care" to strings.bookingTabHomeCare,
         "my_bookings" to strings.bookingTabMyBookings
     )
-    var localSearch by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -126,21 +121,19 @@ fun PatientBookingTab(
                 specialists = state.specialists,
                 bookedSpecialistIds = state.bookedSpecialistIds,
                 selectedSpecialty = state.selectedSpecialtyFilter,
-                searchQuery = localSearch,
-                onSearchChange = { localSearch = it },
+                databaseId = state.backendSyncDiagnostics.databaseId,
+                deniedCoreCollections = state.backendSyncDiagnostics.corePermissionDenied,
                 onSelectSpecialty = onSelectSpecialty,
                 onOpenProfile = onOpenDoctorProfile,
                 onBook = onBookDoctor,
                 onChat = { onOpenChatWithDoctor(it.name, it.id) },
-                onLockedChatAttempt = onLockedChatAttempt,
-                onOpenAiBookingHelper = onOpenAiBookingHelper
+                onLockedChatAttempt = onLockedChatAttempt
             )
             1 -> DiagnosticsBookingSection(
                 centers = state.diagnosticCenters,
-                searchQuery = localSearch,
-                onSearchChange = { localSearch = it },
-                onBookTest = onBookTest,
-                onOpenAiBookingHelper = onOpenAiBookingHelper
+                databaseId = state.backendSyncDiagnostics.databaseId,
+                deniedCoreCollections = state.backendSyncDiagnostics.corePermissionDenied,
+                onBookTest = onBookTest
             )
             2 -> HomeCareBookingSection(
                 services = state.homeCareServices,
@@ -168,14 +161,13 @@ private fun DoctorsBookingSection(
     specialists: List<Specialist>,
     bookedSpecialistIds: Set<String>,
     selectedSpecialty: String,
-    searchQuery: String,
-    onSearchChange: (String) -> Unit,
+    databaseId: String,
+    deniedCoreCollections: List<String>,
     onSelectSpecialty: (String) -> Unit,
     onOpenProfile: (Specialist) -> Unit,
     onBook: (Specialist) -> Unit,
     onChat: (Specialist) -> Unit,
-    onLockedChatAttempt: (Specialist) -> Unit,
-    onOpenAiBookingHelper: () -> Unit
+    onLockedChatAttempt: (Specialist) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val specialties = remember(specialists) {
@@ -185,15 +177,11 @@ private fun DoctorsBookingSection(
     var videoOnly by remember { mutableStateOf(false) }
     var sortByFee by remember { mutableStateOf(false) }
 
-    val filtered = remember(specialists, selectedSpecialty, searchQuery, videoOnly, sortByFee) {
+    val filtered = remember(specialists, selectedSpecialty, videoOnly, sortByFee) {
         val list = specialists.filter { doc ->
             val matchesSpec = selectedSpecialty == "All" || doc.specialty.equals(selectedSpecialty, ignoreCase = true)
-            val matchesQuery = searchQuery.isBlank() ||
-                doc.name.contains(searchQuery, ignoreCase = true) ||
-                doc.specialty.contains(searchQuery, ignoreCase = true) ||
-                doc.clinicHospital.contains(searchQuery, ignoreCase = true)
             val matchesVideo = !videoOnly || doc.offersVideoConsult
-            matchesSpec && matchesQuery && matchesVideo
+            matchesSpec && matchesVideo
         }
         if (sortByFee) list.sortedBy { it.fee } else list
     }
@@ -203,29 +191,6 @@ private fun DoctorsBookingSection(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            AiBookingHelperBannerCard(onOpenAiHelper = onOpenAiBookingHelper)
-        }
-
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text(strings.filterDoctorsPlaceholder) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(specialties) { spec ->
@@ -276,16 +241,26 @@ private fun DoctorsBookingSection(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = if (specialists.isEmpty()) "No doctors listed yet" else "No doctors match your filter",
+                            text = when {
+                                specialists.isEmpty() && deniedCoreCollections.isNotEmpty() ->
+                                    "Backend access blocked by Firestore rules"
+                                specialists.isEmpty() ->
+                                    "No doctors listed yet"
+                                else ->
+                                    "No doctors match your filter"
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (specialists.isEmpty()) {
-                                "Doctors synced from the live backend will appear here automatically."
-                            } else {
-                                "Try clearing your search or choosing another specialty filter."
+                            text = when {
+                                specialists.isEmpty() && deniedCoreCollections.isNotEmpty() ->
+                                    "Permission denied on ${deniedCoreCollections.joinToString(", ")} in database $databaseId. Publish updated firestore.rules in Firebase Console."
+                                specialists.isEmpty() ->
+                                    "Connected to database ${databaseId.ifBlank { "Firestore" }}. Registered doctors will appear here automatically."
+                                else ->
+                                    "Try choosing another specialty or clearing active filters."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -346,57 +321,81 @@ private fun BookingSpecialistCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(specialist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("${specialist.specialty} • ${specialist.experienceYears}y exp", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val subtitle = listOfNotNull(
+                        specialist.specialty.takeIf { it.isNotBlank() },
+                        if (specialist.experienceYears > 0) "${specialist.experienceYears}y exp" else null
+                    ).joinToString(" • ")
+                    if (subtitle.isNotBlank()) {
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Text("${specialist.rating}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                if (specialist.rating > 0.0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text("${specialist.rating}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(specialist.bio, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${specialist.clinicHospital} • ${specialist.address}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                TextButton(
-                    onClick = { MapsNavigationHelper.openClinicDirections(context, specialist) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier.testTag("doctor_clinic_directions_${specialist.id}")
+            if (specialist.bio.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(specialist.bio, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val clinicLine = listOfNotNull(
+                specialist.clinicHospital.takeIf { it.isNotBlank() },
+                specialist.address.takeIf { it.isNotBlank() }
+            ).joinToString(" • ")
+            if (clinicLine.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Directions,
-                        contentDescription = strings.directionsButton,
-                        modifier = Modifier.size(16.dp)
+                    Text(
+                        text = clinicLine,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = strings.directionsButton,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    TextButton(
+                        onClick = { MapsNavigationHelper.openClinicDirections(context, specialist) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("doctor_clinic_directions_${specialist.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Directions,
+                            contentDescription = strings.directionsButton,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = strings.directionsButton,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Next: ${specialist.nextAvailableSlot}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                Text("₹${specialist.fee.toInt()} / visit", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (specialist.nextAvailableSlot.isNotBlank() || specialist.fee > 0.0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (specialist.nextAvailableSlot.isNotBlank()) {
+                        Text("Next: ${specialist.nextAvailableSlot}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+                    if (specialist.fee > 0.0) {
+                        Text("₹${specialist.fee.toInt()} / visit", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -443,10 +442,9 @@ private fun BookingSpecialistCard(
 @Composable
 private fun DiagnosticsBookingSection(
     centers: List<DiagnosticCenter>,
-    searchQuery: String,
-    onSearchChange: (String) -> Unit,
-    onBookTest: (DiagnosticCenter, DiagnosticTest) -> Unit,
-    onOpenAiBookingHelper: () -> Unit
+    databaseId: String,
+    deniedCoreCollections: List<String>,
+    onBookTest: (DiagnosticCenter, DiagnosticTest) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -455,36 +453,7 @@ private fun DiagnosticsBookingSection(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            AiBookingHelperBannerCard(onOpenAiHelper = onOpenAiBookingHelper)
-        }
-
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text(strings.filterLabsPlaceholder) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        val matchedCenters = centers.mapNotNull { center ->
-            val matchingTests = if (searchQuery.isBlank()) {
-                center.testsOffered
-            } else {
-                center.testsOffered.filter {
-                    it.name.contains(searchQuery, ignoreCase = true) ||
-                        it.category.contains(searchQuery, ignoreCase = true) ||
-                        center.name.contains(searchQuery, ignoreCase = true)
-                }
-            }
-            if (matchingTests.isNotEmpty()) center to matchingTests else null
-        }
-
-        if (matchedCenters.isEmpty()) {
+        if (centers.isEmpty()) {
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
@@ -498,23 +467,27 @@ private fun DiagnosticsBookingSection(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Search,
+                            imageVector = Icons.Default.Biotech,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(36.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = if (centers.isEmpty()) "No diagnostic centres listed yet" else "No matching lab tests found",
+                            text = if (deniedCoreCollections.isNotEmpty()) {
+                                "Backend access blocked by Firestore rules"
+                            } else {
+                                "No diagnostic centres listed yet"
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (centers.isEmpty()) {
-                                "Diagnostic centres and lab tests synced from the backend will appear here automatically."
+                            text = if (deniedCoreCollections.isNotEmpty()) {
+                                "Permission denied on ${deniedCoreCollections.joinToString(", ")} in database $databaseId. Publish updated firestore.rules in Firebase Console."
                             } else {
-                                "Try searching with another test name or clearing the search box."
+                                "Connected to database ${databaseId.ifBlank { "Firestore" }}. Registered diagnostic centres and lab tests will appear here automatically."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -523,7 +496,8 @@ private fun DiagnosticsBookingSection(
                 }
             }
         } else {
-            items(matchedCenters) { (center, matchingTests) ->
+            items(centers, key = { center -> "diag_center_${center.id}" }) { center ->
+                val matchingTests = center.testsOffered
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -538,7 +512,15 @@ private fun DiagnosticsBookingSection(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(center.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("${center.address} • ${center.distanceKm} km • ${center.accreditation}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val centerMeta = listOfNotNull(
+                                    center.address.takeIf { it.isNotBlank() },
+                                    if (center.distanceKm > 0.0) "${center.distanceKm} km" else null,
+                                    center.accreditation.takeIf { it.isNotBlank() },
+                                    center.operatingHours.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+                                if (centerMeta.isNotBlank()) {
+                                    Text(centerMeta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                             if (center.providesHomeCollection) {
                                 SuggestionChip(onClick = {}, label = { Text("Home Pickup") })
@@ -566,36 +548,54 @@ private fun DiagnosticsBookingSection(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        matchingTests.forEach { test ->
-                            Card(
-                                shape = RoundedCornerShape(10.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                Row(
+                        if (matchingTests.isEmpty()) {
+                            Text(
+                                text = "Lab test catalog updating — get directions or contact this diagnostic centre directly.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            matchingTests.forEach { test ->
+                                Card(
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(vertical = 4.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(test.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                        Text("${test.sampleType} • ${test.turnaroundTime}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("Prep: ${test.preparationSummary}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text("₹${test.price.toInt()}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Button(
-                                            onClick = { onBookTest(center, test) },
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                            modifier = Modifier.testTag("book_test_${test.id}")
-                                        ) {
-                                            Text("Book", style = MaterialTheme.typography.labelSmall)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(test.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                            val testMeta = listOfNotNull(
+                                                test.sampleType.takeIf { it.isNotBlank() },
+                                                test.turnaroundTime.takeIf { it.isNotBlank() }
+                                            ).joinToString(" • ")
+                                            if (testMeta.isNotBlank()) {
+                                                Text(testMeta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            if (test.preparationSummary.isNotBlank()) {
+                                                Text("Prep: ${test.preparationSummary}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            if (test.price > 0.0) {
+                                                Text("₹${test.price.toInt()}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                            }
+                                            Button(
+                                                onClick = { onBookTest(center, test) },
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                                modifier = Modifier.testTag("book_test_${test.id}")
+                                            ) {
+                                                Text("Book", style = MaterialTheme.typography.labelSmall)
+                                            }
                                         }
                                     }
                                 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.R
 import com.example.data.model.AmbulanceRequest
+import com.example.data.model.AmbulanceService
 import com.example.data.model.AppNotification
 import com.example.data.model.Appointment
 import com.example.data.model.ChatMessage
@@ -38,13 +39,43 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 
-class HealthcareRepository(private val db: FirebaseFirestore) {
+data class BackendSyncDiagnostics(
+    val databaseId: String = "",
+    val collectionCounts: Map<String, Int> = emptyMap(),
+    val permissionDeniedCollections: Set<String> = emptySet(),
+    val errorMessages: Map<String, String> = emptyMap()
+) {
+    val totalSyncedCatalogItems: Int
+        get() = collectionCounts.values.sum()
+
+    val corePermissionDenied: List<String>
+        get() {
+            val coreKeys = setOf(
+                "hospitals", "facilities", "registered_hospitals", "hospital_registrations", "providers",
+                "diagnostic_centers", "diagnosticCenters", "diagnostic_centres", "diagnostic_labs", "diagnosticLabs", "labs",
+                "lab_tests", "labTests", "diagnostic_tests", "diagnosticTests", "tests",
+                "doctors", "specialists", "ambulances"
+            )
+            return permissionDeniedCollections.filter { it in coreKeys }.sorted()
+        }
+}
+
+class HealthcareRepository(
+    private val db: FirebaseFirestore,
+    val databaseId: String = ""
+) {
 
     companion object {
         const val SUPPORT_DESK_CONSULTATION_ID = "support_care_desk"
@@ -56,16 +87,45 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
     }
 
     constructor(context: Context) : this(
-        context.applicationContext.getString(R.string.firestore_database_id).let { dbId ->
-            if (dbId.isBlank() || dbId == "(default)") {
-                FirebaseFirestore.getInstance()
-            } else {
-                FirebaseFirestore.getInstance(dbId)
-            }
-        }
+        db = FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        ),
+        databaseId = context.applicationContext.getString(R.string.firestore_database_id)
     )
 
     private val auth = Firebase.auth
+
+    private val _syncDiagnostics = MutableStateFlow(BackendSyncDiagnostics(databaseId = databaseId))
+    val syncDiagnostics: StateFlow<BackendSyncDiagnostics> = _syncDiagnostics.asStateFlow()
+
+    private fun recordCollectionSuccess(label: String, count: Int) {
+        _syncDiagnostics.update { current ->
+            current.copy(
+                collectionCounts = current.collectionCounts + (label to count),
+                permissionDeniedCollections = current.permissionDeniedCollections - label,
+                errorMessages = current.errorMessages - label
+            )
+        }
+    }
+
+    private fun recordCollectionError(label: String, error: Throwable) {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError != null) {
+            _syncDiagnostics.update { current ->
+                val updatedDenied = if (firestoreError.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    current.permissionDeniedCollections + label
+                } else {
+                    current.permissionDeniedCollections
+                }
+                current.copy(
+                    permissionDeniedCollections = updatedDenied,
+                    errorMessages = current.errorMessages + (label to "${firestoreError.code}: ${firestoreError.message.orEmpty()}")
+                )
+            }
+        }
+    }
 
     private fun <T> QuerySnapshot.toEstimatedObjects(clazz: Class<T>): List<T> {
         return documents.mapNotNull { doc ->
@@ -78,17 +138,233 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    private fun handleStreamError(error: Throwable, label: String) {
+    private fun handleStreamError(error: Throwable, label: String): FirebaseFirestoreException? {
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
             .firstOrNull()
         if (firestoreError != null) {
             Log.w("HealthcareRepo", "Firestore stream error ($label) [${firestoreError.code}]: ${firestoreError.message}")
+            return firestoreError
         } else if (error is CancellationException) {
             throw error
         } else {
             Log.w("HealthcareRepo", "Error observing $label: ${error.message}")
+            return null
         }
+    }
+
+    private fun <T> observeFilteredQueryFallback(
+        collectionName: String,
+        mapper: (DocumentSnapshot) -> T?
+    ): Flow<List<T>> {
+        val col = db.collection(collectionName)
+        val filteredQueries: List<Pair<String, Query>> = listOf(
+            "status=APPROVED" to col.whereEqualTo("status", "APPROVED"),
+            "status=approved" to col.whereEqualTo("status", "approved"),
+            "status=ACTIVE" to col.whereEqualTo("status", "ACTIVE"),
+            "status=active" to col.whereEqualTo("status", "active"),
+            "verified=true" to col.whereEqualTo("verified", true),
+            "isApproved=true" to col.whereEqualTo("isApproved", true),
+            "isActive=true" to col.whereEqualTo("isActive", true)
+        )
+        val flows = filteredQueries.map { (tag, query) ->
+            query.snapshots()
+                .map { snap ->
+                    val mapped = snap.mapDocumentsSafely("$collectionName($tag)", mapper)
+                    if (mapped.isNotEmpty() || snap.documents.isNotEmpty()) {
+                        recordCollectionSuccess(collectionName, snap.documents.size)
+                    }
+                    mapped
+                }
+                .catch { emit(emptyList()) }
+                .onStart { emit(emptyList()) }
+        }
+        return combine(flows) { arrays ->
+            arrays.flatMap { it }
+        }
+    }
+
+    private fun <T> observeCatalogCollection(
+        collectionName: String,
+        mapper: (DocumentSnapshot) -> T?
+    ): Flow<List<T>> = db.collection(collectionName)
+        .snapshots()
+        .map { snap ->
+            recordCollectionSuccess(collectionName, snap.documents.size)
+            snap.mapDocumentsSafely(collectionName, mapper)
+        }
+        .catch { error ->
+            val fsError = handleStreamError(error, collectionName)
+            recordCollectionError(collectionName, error)
+            if (fsError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                emitAll(observeFilteredQueryFallback(collectionName, mapper))
+            } else {
+                emit(emptyList())
+            }
+        }
+        .onStart { emit(emptyList()) }
+
+    private fun <T> observeCatalogCollectionGroup(
+        groupName: String,
+        mapper: (DocumentSnapshot) -> T?
+    ): Flow<List<T>> = db.collectionGroup(groupName)
+        .snapshots()
+        .map { snap ->
+            recordCollectionSuccess("group:$groupName", snap.documents.size)
+            snap.mapDocumentsSafely("group:$groupName", mapper)
+        }
+        .catch { error ->
+            handleStreamError(error, "group:$groupName")
+            emit(emptyList())
+        }
+        .onStart { emit(emptyList()) }
+
+    private fun mergeFacilities(lists: List<Pair<String, List<NearbyFacility>>>): List<NearbyFacility> {
+        val byKey = LinkedHashMap<String, NearbyFacility>()
+        val usedIds = mutableSetOf<String>()
+        for ((source, items) in lists) {
+            for (fac in items) {
+                val normalizedName = fac.name.trim().lowercase()
+                val existingById = byKey.values.firstOrNull { it.id == fac.id && it.name.trim().lowercase() == normalizedName }
+                val existingByName = byKey[normalizedName]
+                val existing = existingById ?: existingByName
+                if (existing != null) {
+                    val merged = existing.copy(
+                        address = existing.address.ifBlank { fac.address },
+                        distanceKm = if (existing.distanceKm > 0.0) existing.distanceKm else fac.distanceKm,
+                        rating = if (existing.rating > 0.0) existing.rating else fac.rating,
+                        reviewCount = maxOf(existing.reviewCount, fac.reviewCount),
+                        isOpen24x7 = existing.isOpen24x7 || fac.isOpen24x7,
+                        hasEmergencyUnit = existing.hasEmergencyUnit || fac.hasEmergencyUnit,
+                        providesHomeCollection = existing.providesHomeCollection || fac.providesHomeCollection,
+                        departments = (existing.departments + fac.departments).distinct(),
+                        waitTimeMinutes = if (existing.waitTimeMinutes > 0) existing.waitTimeMinutes else fac.waitTimeMinutes,
+                        phone = existing.phone.ifBlank { fac.phone },
+                        accreditation = existing.accreditation.ifBlank { fac.accreditation },
+                        acceptsCashlessInsurance = existing.acceptsCashlessInsurance || fac.acceptsCashlessInsurance,
+                        latitude = if (existing.latitude != 0.0) existing.latitude else fac.latitude,
+                        longitude = if (existing.longitude != 0.0) existing.longitude else fac.longitude
+                    )
+                    byKey[existing.name.trim().lowercase()] = merged
+                } else {
+                    val safeId = if (fac.id in usedIds) "${source}_${fac.id}" else fac.id
+                    usedIds.add(safeId)
+                    byKey[normalizedName] = fac.copy(id = safeId)
+                }
+            }
+        }
+        return byKey.values.toList()
+    }
+
+    private fun mergeDiagnosticCentersAndTests(
+        centerLists: List<Pair<String, List<DiagnosticCenter>>>,
+        facilityLookup: List<NearbyFacility>,
+        linkedTests: List<BackendLinkedLabTest>
+    ): List<DiagnosticCenter> {
+        val centersByKey = LinkedHashMap<String, DiagnosticCenter>()
+        val usedIds = mutableSetOf<String>()
+
+        fun upsertCenter(source: String, center: DiagnosticCenter) {
+            val normalizedName = center.name.trim().lowercase()
+            val existing = centersByKey.values.firstOrNull {
+                it.id == center.id || it.name.trim().lowercase() == normalizedName
+            }
+            if (existing != null) {
+                val mergedTests = (existing.testsOffered + center.testsOffered)
+                    .distinctBy { it.name.trim().lowercase() }
+                val updated = existing.copy(
+                    address = existing.address.ifBlank { center.address },
+                    distanceKm = if (existing.distanceKm > 0.0) existing.distanceKm else center.distanceKm,
+                    rating = if (existing.rating > 0.0) existing.rating else center.rating,
+                    providesHomeCollection = existing.providesHomeCollection || center.providesHomeCollection,
+                    accreditation = existing.accreditation.ifBlank { center.accreditation },
+                    operatingHours = existing.operatingHours.ifBlank { center.operatingHours },
+                    testsOffered = mergedTests,
+                    latitude = if (existing.latitude != 0.0) existing.latitude else center.latitude,
+                    longitude = if (existing.longitude != 0.0) existing.longitude else center.longitude
+                )
+                centersByKey[existing.name.trim().lowercase()] = updated
+            } else {
+                val safeId = if (center.id in usedIds) "${source}_${center.id}" else center.id
+                usedIds.add(safeId)
+                centersByKey[normalizedName] = center.copy(id = safeId)
+            }
+        }
+
+        for ((source, list) in centerLists) {
+            list.forEach { upsertCenter(source, it) }
+        }
+
+        // Weave standalone & subcollection lab tests into matching diagnostic centers or hospitals
+        for (linked in linkedTests) {
+            val matchedKeys = mutableSetOf<String>()
+
+            // 1. Match against existing diagnostic centers by ID or name
+            for ((key, center) in centersByKey) {
+                val idMatches = linked.centerIds.any { id ->
+                    center.id.equals(id, ignoreCase = true) ||
+                        center.id.endsWith("_$id", ignoreCase = true)
+                }
+                val nameMatches = linked.centerName.isNotBlank() &&
+                    center.name.trim().equals(linked.centerName.trim(), ignoreCase = true)
+                if (idMatches || nameMatches) {
+                    matchedKeys.add(key)
+                }
+            }
+
+            // 2. If not found in diagnostic centers, check if it belongs to a hospital/clinic in facilities
+            if (matchedKeys.isEmpty()) {
+                val matchedFacility = facilityLookup.firstOrNull { fac ->
+                    linked.centerIds.any { id ->
+                        fac.id.equals(id, ignoreCase = true) || fac.id.endsWith("_$id", ignoreCase = true)
+                    } || (linked.centerName.isNotBlank() && fac.name.trim().equals(linked.centerName.trim(), ignoreCase = true))
+                }
+                if (matchedFacility != null) {
+                    upsertCenter(
+                        "facility_lab",
+                        DiagnosticCenter(
+                            id = matchedFacility.id,
+                            name = matchedFacility.name,
+                            address = matchedFacility.address,
+                            distanceKm = matchedFacility.distanceKm,
+                            rating = matchedFacility.rating,
+                            providesHomeCollection = matchedFacility.providesHomeCollection,
+                            accreditation = matchedFacility.accreditation,
+                            operatingHours = if (matchedFacility.isOpen24x7) "24x7" else "",
+                            testsOffered = listOf(linked.test),
+                            latitude = matchedFacility.latitude,
+                            longitude = matchedFacility.longitude
+                        )
+                    )
+                    continue
+                }
+            }
+
+            if (matchedKeys.isNotEmpty()) {
+                for (key in matchedKeys) {
+                    val center = centersByKey[key] ?: continue
+                    val combinedTests = (center.testsOffered + linked.test)
+                        .distinctBy { it.name.trim().lowercase() }
+                    centersByKey[key] = center.copy(testsOffered = combinedTests)
+                }
+            } else {
+                // 3. Standalone backend lab test with a custom lab name or no center attached yet
+                val synthName = linked.centerName.ifBlank { "Partner Diagnostic Lab Tests" }
+                val synthId = linked.centerIds.firstOrNull()?.takeIf { it.isNotBlank() }
+                    ?: "lab_${synthName.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"
+                upsertCenter(
+                    "linked_lab",
+                    DiagnosticCenter(
+                        id = synthId,
+                        name = synthName,
+                        providesHomeCollection = true,
+                        testsOffered = listOf(linked.test)
+                    )
+                )
+            }
+        }
+
+        return centersByKey.values.toList()
     }
 
     fun requireUserId(): String {
@@ -103,86 +379,192 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
     // -------------------------------------------------------------
     fun observeSpecialists(): Flow<List<Specialist>> = flow {
         requireUserId()
-        db.collection("specialists")
-            .snapshots()
-            .map { snap -> snap.toEstimatedObjects(Specialist::class.java) }
-            .catch { error ->
-                handleStreamError(error, "specialists")
-                emit(emptyList())
-            }
-            .collect { emit(it) }
+        val collections = listOf(
+            "specialists",
+            "doctors",
+            "doctor_profiles",
+            "registered_doctors",
+            "physicians",
+            "practitioners"
+        )
+        val flows = collections.map { name -> observeCatalogCollection(name) { it.toSpecialistSafe() } }
+        combine(flows) { arrays ->
+            arrays.flatMap { it }
+                .distinctBy { "${it.id}_${it.name.trim().lowercase()}" }
+                .sortedBy { it.name.lowercase() }
+        }.collect { emit(it) }
     }
 
     fun observeFacilities(): Flow<List<NearbyFacility>> = flow {
         requireUserId()
-        db.collection("facilities")
-            .snapshots()
-            .map { snap -> snap.toEstimatedObjects(NearbyFacility::class.java) }
-            .catch { error ->
-                handleStreamError(error, "facilities")
-                emit(emptyList())
-            }
-            .collect { emit(it) }
+        val directHospitalCollections = listOf(
+            "facilities",
+            "hospitals",
+            "registered_hospitals",
+            "hospital_registrations",
+            "hospital_profiles",
+            "clinics",
+            "medical_centers",
+            "medical_centres",
+            "healthcare_facilities"
+        )
+        val genericProviderCollections = listOf(
+            "providers",
+            "healthcare_providers",
+            "partners",
+            "organizations"
+        )
+        val directFlows = directHospitalCollections.map { col ->
+            observeCatalogCollection(col) { it.toNearbyFacilitySafe("HOSPITAL", requireMedicalTypeHint = false) }
+                .map { col to it }
+        }
+        val providerFlows = genericProviderCollections.map { col ->
+            observeCatalogCollection(col) { it.toNearbyFacilitySafe("HOSPITAL", requireMedicalTypeHint = true) }
+                .map { col to it }
+        }
+        combine(directFlows + providerFlows) { pairs ->
+            mergeFacilities(pairs.toList())
+        }.collect { emit(it) }
     }
 
     fun observeDiagnosticCenters(): Flow<List<DiagnosticCenter>> = flow {
         requireUserId()
-        db.collection("diagnostic_centers")
-            .snapshots()
-            .map { snap -> snap.toEstimatedObjects(DiagnosticCenter::class.java) }
-            .catch { error ->
-                handleStreamError(error, "diagnostic centers")
-                emit(emptyList())
+        val dedicatedLabCollections = listOf(
+            "diagnostic_centers",
+            "diagnosticCenters",
+            "diagnostic_centres",
+            "diagnosticCentres",
+            "diagnostic_labs",
+            "diagnosticLabs",
+            "diagnostics",
+            "labs",
+            "pathology_labs",
+            "pathologyLabs",
+            "diagnostic_profiles"
+        )
+        val facilityDerivedCollections = listOf(
+            "facilities",
+            "hospitals",
+            "registered_hospitals",
+            "hospital_registrations",
+            "hospital_profiles",
+            "clinics",
+            "medical_centers",
+            "medical_centres",
+            "providers",
+            "healthcare_providers",
+            "partners",
+            "organizations"
+        )
+        val topLevelLabTestCollections = listOf(
+            "lab_tests",
+            "labTests",
+            "diagnostic_tests",
+            "diagnosticTests",
+            "tests",
+            "pathology_tests",
+            "pathologyTests",
+            "medical_tests",
+            "medicalTests",
+            "test_packages",
+            "testPackages",
+            "health_packages",
+            "healthPackages",
+            "packages"
+        )
+        val subcollectionLabTestGroups = listOf(
+            "lab_tests",
+            "labTests",
+            "diagnostic_tests",
+            "diagnosticTests",
+            "tests",
+            "testsOffered",
+            "tests_offered"
+        )
+
+        val dedicatedCenterFlows = dedicatedLabCollections.map { col ->
+            observeCatalogCollection(col) { it.toDiagnosticCenterSafe() }.map { col to it }
+        }
+        val derivedCenterFlows = facilityDerivedCollections.map { col ->
+            observeCatalogCollection(col) { it.toFacilityDiagnosticCenterIfApplicable() }.map { col to it }
+        }
+
+        val allCenterListsFlow: Flow<List<Pair<String, List<DiagnosticCenter>>>> =
+            combine(dedicatedCenterFlows + derivedCenterFlows) { pairs -> pairs.toList() }
+
+        val facilityLookupFlow = observeFacilities().onStart { emit(emptyList()) }
+
+        // Direct top-level collections work with standard top-level Firestore rules,
+        // while collectionGroup queries act as an additive fallback for nested subcollections.
+        val topLevelTestFlows = topLevelLabTestCollections.map { col ->
+            observeCatalogCollection(col) { it.toStandaloneLabTestSafe() }
+        }
+        val groupTestFlows = subcollectionLabTestGroups.map { grp ->
+            observeCatalogCollectionGroup(grp) { it.toStandaloneLabTestSafe() }
+        }
+        val allLinkedTestsFlow: Flow<List<BackendLinkedLabTest>> =
+            combine(topLevelTestFlows + groupTestFlows) { arrays ->
+                arrays.flatMap { it }.distinctBy {
+                    "${it.parentDocId}_${it.centerIds.joinToString(",")}_${it.centerName.lowercase()}_${it.test.name.trim().lowercase()}"
+                }
             }
-            .collect { emit(it) }
+
+        combine(
+            allCenterListsFlow,
+            facilityLookupFlow,
+            allLinkedTestsFlow
+        ) { centerLists, facilityLookup, linkedTests ->
+            mergeDiagnosticCentersAndTests(
+                centerLists = centerLists,
+                facilityLookup = facilityLookup,
+                linkedTests = linkedTests
+            )
+        }.collect { emit(it) }
+    }
+
+    fun observeAmbulances(): Flow<List<AmbulanceService>> = flow {
+        requireUserId()
+        val collections = listOf("ambulances", "ambulance_services", "ambulanceServices", "emergency_vehicles")
+        val flows = collections.map { col -> observeCatalogCollection(col) { it.toAmbulanceServiceSafe() } }
+        combine(flows) { arrays ->
+            arrays.flatMap { it }.distinctBy { "${it.id}_${it.name.trim().lowercase()}_${it.vehicleNumber.trim().lowercase()}" }
+        }.collect { emit(it) }
     }
 
     fun observeHomeCareServices(): Flow<List<HomeCareService>> = flow {
         requireUserId()
-        db.collection("home_care_services")
-            .snapshots()
-            .map { snap -> snap.toEstimatedObjects(HomeCareService::class.java) }
-            .catch { error ->
-                handleStreamError(error, "home care services")
-                emit(emptyList())
-            }
-            .collect { emit(it) }
+        val collections = listOf("home_care_services", "homeCareServices", "home_care")
+        val flows = collections.map { col -> observeCatalogCollection(col) { it.toHomeCareServiceSafe() } }
+        combine(flows) { arrays ->
+            arrays.flatMap { it }.distinctBy { it.title.trim().lowercase() }
+        }.collect { emit(it) }
     }
 
     fun observeInsurancePartners(): Flow<List<InsurancePartner>> = flow {
         requireUserId()
-        db.collection("insurance_partners")
-            .snapshots()
-            .map { snap -> snap.toEstimatedObjects(InsurancePartner::class.java) }
-            .catch { error ->
-                handleStreamError(error, "insurance partners")
-                emit(emptyList())
-            }
-            .collect { emit(it) }
+        val collections = listOf("insurance_partners", "insurancePartners")
+        val flows = collections.map { col -> observeCatalogCollection(col) { it.toInsurancePartnerSafe() } }
+        combine(flows) { arrays ->
+            arrays.flatMap { it }.distinctBy { it.name.trim().lowercase() }
+        }.collect { emit(it) }
     }
 
     fun observeProcedureGuides(): Flow<List<ProcedureGuide>> = flow {
         requireUserId()
-        db.collection("procedure_guides")
-            .snapshots()
-            .map { snap -> snap.toEstimatedObjects(ProcedureGuide::class.java) }
-            .catch { error ->
-                handleStreamError(error, "procedure guides")
-                emit(emptyList())
-            }
-            .collect { emit(it) }
+        val collections = listOf("procedure_guides", "procedureGuides")
+        val flows = collections.map { col -> observeCatalogCollection(col) { it.toProcedureGuideSafe() } }
+        combine(flows) { arrays ->
+            arrays.flatMap { it }.distinctBy { it.title.trim().lowercase() }
+        }.collect { emit(it) }
     }
 
     fun observeSpecialties(): Flow<List<MedicalSpecialtyItem>> = flow {
         requireUserId()
-        db.collection("specialties")
-            .snapshots()
-            .map { snap -> snap.toEstimatedObjects(MedicalSpecialtyItem::class.java) }
-            .catch { error ->
-                handleStreamError(error, "specialties")
-                emit(emptyList())
-            }
-            .collect { emit(it) }
+        val collections = listOf("specialties", "medical_specialties", "departments")
+        val flows = collections.map { col -> observeCatalogCollection(col) { it.toMedicalSpecialtyItemSafe() } }
+        combine(flows) { arrays ->
+            arrays.flatMap { it }.distinctBy { it.name.trim().lowercase() }
+        }.collect { emit(it) }
     }
 
     // -------------------------------------------------------------
@@ -726,11 +1108,23 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
         emergencyType: String,
         ambulanceType: String,
         patientPhone: String,
-        nearestHospital: String = ""
+        nearestHospital: String = "",
+        selectedAmbulance: AmbulanceService? = null
     ): String {
         val uid = requireUserId()
         val docRef = db.collection("ambulance_requests").document()
-        val destinationHospital = nearestHospital.ifBlank { "Nearest 24/7 Emergency Hospital" }
+        val destinationHospital = selectedAmbulance?.hospitalName?.takeIf { it.isNotBlank() }
+            ?: nearestHospital.ifBlank { "Nearest 24/7 Emergency Hospital" }
+        val resolvedVehicle = selectedAmbulance?.vehicleNumber?.takeIf { it.isNotBlank() }
+            ?: selectedAmbulance?.name?.takeIf { it.isNotBlank() }
+            ?: "Pending Assignment"
+        val resolvedDriver = selectedAmbulance?.driverName?.takeIf { it.isNotBlank() }
+            ?: selectedAmbulance?.name?.takeIf { it.isNotBlank() }
+            ?: "108 EMS Dispatch Queue"
+        val resolvedDriverPhone = selectedAmbulance?.driverPhone?.takeIf { it.isNotBlank() } ?: "108"
+        val resolvedEta = selectedAmbulance?.estimatedResponseMinutes?.takeIf { it > 0 }?.toLong() ?: 0L
+        val resolvedType = selectedAmbulance?.serviceType?.takeIf { it.isNotBlank() } ?: ambulanceType
+
         docRef.set(
             mapOf(
                 "patientId" to uid,
@@ -738,22 +1132,22 @@ class HealthcareRepository(private val db: FirebaseFirestore) {
                 "patientPhone" to patientPhone,
                 "pickupAddress" to pickupAddress,
                 "emergencyType" to emergencyType,
-                "ambulanceType" to ambulanceType,
+                "ambulanceType" to resolvedType,
                 "status" to "DISPATCHED",
-                "vehicleNumber" to "Pending Assignment",
-                "driverName" to "108 EMS Dispatch Queue",
-                "driverPhone" to "108",
-                "etaMinutes" to 0L,
+                "vehicleNumber" to resolvedVehicle,
+                "driverName" to resolvedDriver,
+                "driverPhone" to resolvedDriverPhone,
+                "etaMinutes" to resolvedEta,
                 "hospitalDestination" to destinationHospital,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
 
-        val ambulanceLabel = if (ambulanceType == "ADVANCED_CARDIAC") "ICU / Cardiac (ACLS)" else "Basic Medical (BLS)"
+        val ambulanceLabel = if (resolvedType == "ADVANCED_CARDIAC") "ICU / Cardiac (ACLS)" else "Basic Medical (BLS)"
         createNotification(
             title = "Emergency Ambulance Requested",
-            message = "$ambulanceLabel ambulance requested for $pickupAddress -> $destinationHospital. Dispatch team alerted.",
+            message = "$ambulanceLabel ambulance ($resolvedVehicle) requested for $pickupAddress -> $destinationHospital.",
             category = "EMERGENCY"
         )
         return docRef.id
